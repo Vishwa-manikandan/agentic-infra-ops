@@ -1,4 +1,4 @@
-﻿"""
+"""
 Agentic Infra-Ops Assistant: Iterative Reasoning Version
 ------------------------------------------------------------
 A LangGraph agent that proactively detects infrastructure incidents and
@@ -26,10 +26,10 @@ from prompts import HYPOTHESIS_PROMPT, EVALUATE_PROMPT, REMEDIATION_PROMPT
 # --- Configuration -----------------------------------------------------------
 PROMETHEUS_URL = os.environ.get("PROMETHEUS_URL", "http://localhost:9090")
 OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "llama3.2")
-LOKI_URL = os.environ.get("LOKI_URL", "http://loki:3100")
+LOKI_URL = os.environ.get("LOKI_URL", "http://localhost:3100")
 CHROMA_URL = os.environ.get("CHROMA_URL", "http://chromadb:8000")
-OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434")
-LOG_PATH = os.path.join(os.path.dirname(__file__), "incidents.jsonl")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
+LOG_PATH = os.environ.get("LOG_PATH", os.path.join(os.path.dirname(__file__), "incidents.jsonl"))
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("agentic-sre")
@@ -43,7 +43,10 @@ class LogQueryTool:
     """
     def __init__(self):
         try:
-            self.chroma_client = chromadb.HttpClient(host="chromadb", port=8000)
+            self.chroma_client = chromadb.HttpClient(
+                host=os.environ.get("CHROMA_HOST", "localhost"),
+                port=int(os.environ.get("CHROMA_PORT", "8001")),
+            )
             self.collection = self.chroma_client.get_or_create_collection(name="incident_logs")
         except Exception as e:
             logger.warning(f"Could not connect to ChromaDB: {e}. Vector search will be unavailable.")
@@ -70,6 +73,7 @@ class LogQueryTool:
             response.raise_for_status()
             return response.json()["data"]["result"]
         except Exception as e:
+            print(f"DEBUG: Loki query exception: {e}")
             return f"Error querying Loki: {e}"
 
     def query_semantic_logs(self, text: str, n_results: int = 3):
@@ -85,12 +89,13 @@ class LogQueryTool:
         except Exception as e:
             return f"Error querying ChromaDB: {e}"
 
-    def detect_anomalies(self, window_minutes: int = 5, threshold: int = 5):
+    def detect_anomalies(self, window_minutes: int = 5, threshold: int = 2):
         """Proactive detection: Checks for 'bursts' of similar error logs."""
         logs = self.query_structured_logs(
             query_string='{compose_service="toy-service"} |= "ERROR"',
             limit=50
         )
+        print(f"DEBUG: Loki returned {len(logs) if isinstance(logs, list) else 'error'} logs")
         if isinstance(logs, str): return None
 
         lines = []
@@ -108,6 +113,7 @@ class LogQueryTool:
                 if not emb or not self.collection: continue
 
                 similar = self.collection.query(query_embeddings=[emb], n_results=10)["documents"][0]
+                print(f"DEBUG: Found {len(similar)} similar logs for {log_text[:30]}...")
                 if len(similar) >= threshold:
                     anomalies.append({"pattern": log_text, "count": len(similar), "example": line})
             except: continue
@@ -254,12 +260,12 @@ def evaluate_hypothesis(state: AgentState) -> str:
     # To prevent infinite recursion, check iteration count
     count = state.get("iteration_count", 0)
     if count >= 3:
-        return "propose_remediation"
+        return "unverified"
 
     if not evidence:
         # Avoid looping if no evidence can be gathered
         if count >= 1:
-             return "propose_remediation"
+             return "unverified"
         # LangGraph requires returning the updated state in a node, 
         # but this is a conditional edge. Conditional edges cannot update state.
         # We must update iteration_count in the 'gather_evidence' node instead.
@@ -281,12 +287,12 @@ def evaluate_hypothesis(state: AgentState) -> str:
         response = ollama.chat(model=OLLAMA_MODEL, messages=[{"role": "user", "content": prompt}])
         decision = response["message"]["content"].strip().upper()
 
-        if "CONFIRMED" in decision:
+        if decision.startswith("CONFIRMED"):
             return "propose_remediation"
         return "generate_hypothesis"
     except Exception as e:
         logger.error(f"Evaluation failed: {e}")
-        return "propose_remediation"
+        return "unverified"
 
 def propose_remediation(state: AgentState) -> AgentState:
     """Final step: propose fix based on verified hypothesis."""
@@ -370,6 +376,16 @@ def log_decision(state: AgentState) -> AgentState:
     return state
 
 
+def unverified_report(state: AgentState) -> AgentState:
+    """Evidence did not support the hypothesis: record that, propose nothing."""
+    state["remediation"] = {
+        "analysis": "Hypothesis could not be verified against logs. No remediation proposed.",
+        "recommended_action": "none - manual investigation required",
+        "risk": "n/a",
+        "dry_run_command": None,
+    }
+    return state
+
 def no_action(state: AgentState) -> AgentState:
     print(f"[{datetime.now(timezone.utc).isoformat()}] All clear.")
     return state
@@ -384,6 +400,7 @@ def build_graph():
     graph.add_node("gather_evidence", gather_evidence)
     graph.add_node("propose_remediation", propose_remediation)
     graph.add_node("log_decision", log_decision)
+    graph.add_node("unverified", unverified_report)
     graph.add_node("no_action", no_action)
 
     graph.set_entry_point("detect_incidents")
@@ -392,8 +409,10 @@ def build_graph():
     graph.add_edge("generate_hypothesis", "gather_evidence")
     graph.add_conditional_edges("gather_evidence", evaluate_hypothesis, {
         "propose_remediation": "propose_remediation",
-        "generate_hypothesis": "generate_hypothesis"
+        "generate_hypothesis": "generate_hypothesis",
+        "unverified": "unverified"
     })
+    graph.add_edge("unverified", "log_decision")
     graph.add_edge("propose_remediation", "log_decision")
     graph.add_edge("log_decision", END)
     graph.add_edge("no_action", END)

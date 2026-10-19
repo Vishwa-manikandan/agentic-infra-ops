@@ -1,6 +1,6 @@
 # 🤖 Agentic Infra-Ops Assistant
 
-An autonomous, production-grade SRE agent built with **LangGraph**, **Ollama**, and the **Prometheus/Grafana** stack. This system transcends simple monitoring by proactively detecting incidents and using an iterative reasoning loop to identify root causes and execute safe remediations.
+A production-grade SRE agent built with **LangGraph**, **Ollama**, and the **Prometheus/Grafana** stack. This system transcends simple monitoring by proactively detecting incidents and using an iterative reasoning loop to identify root causes and execute safe remediations.
 
 ## 🌟 Key Features
 - **Proactive Detection**: Monitors both Prometheus firing alerts and semantic log anomalies (via ChromaDB vector search).

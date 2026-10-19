@@ -28,3 +28,5 @@ chroma_db/
 
 # Docker
 .docker/
+incidents.jsonl
+chroma_data/
