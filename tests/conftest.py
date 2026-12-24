@@ -178,6 +178,9 @@ def engine(config, db, world):
     )
     yield engine
     engine.stop()
+    # stop() leaves a running investigation behind on purpose. Here it would still be using the
+    # database while the next test wipes it.
+    engine._investigations.shutdown(wait=True)
 
 
 @pytest.fixture
