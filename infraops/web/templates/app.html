@@ -1,0 +1,40 @@
+{% extends "base.html" %}{% import "macros.html" as ui with context %}
+{% block body %}
+<a class="skip" href="#main">Skip to content</a>
+<div class="frame">
+  <nav class="rail" aria-label="Main">
+    <a class="logo" href="/" aria-label="Infra-Ops overview">{{ ui.icon("mark") }}</a>
+    <div class="rail-links">
+    {% set links = [("overview", "/", "Overview"), ("incidents", "/incidents", "Incidents"), ("services", "/services", "Services"), ("activity", "/activity", "Activity"), ("team", "/team", "Team")] %}
+    {% if is_owner %}{% set links = links + [("settings", "/settings", "Settings")] %}{% endif %}
+    {% for key, href, label in links %}
+      <a class="rail-link" href="{{ href }}" {% if section == key %}aria-current="page"{% endif %}>{{ ui.icon(key) }}<span class="tip">{{ label }}</span></a>
+    {% endfor %}
+      <a class="rail-link phone-only" href="/account" {% if section == "account" %}aria-current="page"{% endif %}><span class="initial">{{ me.name[0]|upper }}</span><span class="tip">Account</span></a>
+    </div>
+    <a class="avatar" href="/account" aria-label="Your account" {% if section == "account" %}aria-current="page"{% endif %}>{{ me.name[0]|upper }}</a>
+  </nav>
+  <main id="main" tabindex="-1">
+    <header class="top">
+      <div class="top-title">{% block heading %}{% endblock %}</div>
+      <div class="top-tools">{% block tools %}{% endblock %}</div>
+    </header>
+    {% if flash %}<p class="flash" role="status">{{ flash }}</p>{% endif %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<p class="offline" role="status" hidden data-offline>Connection lost. This page isn't updating.</p>
+<dialog class="modal" id="confirm" aria-labelledby="confirm-text">
+  <p id="confirm-text"></p>
+  <div class="split"><button class="button dark wide" value="yes" data-confirm-yes></button><button class="button soft wide" data-close>Cancel</button></div>
+</dialog>
+<dialog class="modal ask" id="ask" aria-labelledby="ask-title">
+  <div class="modal-head"><h2 id="ask-title">Ask about your services</h2><button class="round" data-close aria-label="Close">{{ ui.icon("close") }}</button></div>
+  <form data-ask>
+    {{ ui.csrf_field(csrf) }}
+    <div class="ask-row"><input name="question" maxlength="400" required aria-label="Your question" placeholder="Which service failed most this week?" autocomplete="off"><button class="button dark">Ask</button></div>
+  </form>
+  <p class="answer" aria-live="polite" data-answer></p>
+  <p class="muted small">Answered by your local model from current readings and the last 7 days of incidents. It can be wrong, and it can't change anything.</p>
+</dialog>
+{% endblock %}

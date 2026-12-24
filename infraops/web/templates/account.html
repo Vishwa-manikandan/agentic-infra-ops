@@ -1,0 +1,22 @@
+{% extends "app.html" %}
+{% block title %}Your account{% endblock %}
+{% block heading %}<h1>Your account</h1>{% endblock %}
+{% block tools %}<form method="post" action="/logout">{{ ui.csrf_field(csrf) }}<button class="button light">Sign out</button></form>{% endblock %}
+{% block content %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<div class="two even">
+<section class="card"><h2>Profile</h2><p class="muted">{{ me.email }}, {{ me.role }}</p>
+  <form method="post" action="/account/profile" class="stack">{{ ui.csrf_field(csrf) }}
+    <label>Name<input name="name" value="{{ me.name }}" required maxlength="80" autocomplete="name"></label>
+    <label>Time zone<select name="timezone">{% for z in zones %}<option {% if z == me.timezone %}selected{% endif %}>{{ z }}</option>{% endfor %}</select></label>
+    <button class="button dark">Save profile</button></form></section>
+<section class="card"><h2>Password</h2>
+  <form method="post" action="/account/password" class="stack">{{ ui.csrf_field(csrf) }}
+    <input type="hidden" name="username" value="{{ me.email }}" autocomplete="username">
+    <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+    <label>New password<input type="password" name="password" required minlength="12" autocomplete="new-password"><small>At least 12 characters.</small></label>
+    <button class="button dark">Change password</button></form></section>
+<section class="card span"><div class="card-head"><h2>Signed-in devices</h2>{% if logins|length > 1 %}<form method="post" action="/account/sign-out-others">{{ ui.csrf_field(csrf) }}<button class="button soft">Sign out the others</button></form>{% endif %}</div>
+  <ul class="rows">{% for l in logins %}<li><span class="orb quiet">{{ ui.icon("services") }}</span><div class="row-text"><strong>{{ l.device }}{% if l.id == current %} (this one){% endif %}</strong><span class="muted">Signed in {{ local(l.created_at) }}, last used {{ l.last_seen_at|ago }}</span></div></li>{% endfor %}</ul></section>
+</div>
+{% endblock %}

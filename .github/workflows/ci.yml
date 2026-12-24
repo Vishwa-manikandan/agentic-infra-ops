@@ -1,29 +1,55 @@
-name: Agentic SRE CI
+name: CI
 
 on:
   push:
-    branches: [ main, master ]
+    branches: [main, master]
   pull_request:
-    branches: [ main, master ]
+
+permissions:
+  contents: read
 
 jobs:
   test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python: ["3.12", "3.13"]
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-
-      - name: Install dependencies
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: pip install -e '.[dev]'
+      - run: ruff check . && ruff format --check .
+      - name: Tests on SQLite
+        run: pytest -q
+      - name: Tests on Postgres
+        run: pytest -q
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://postgres:test@localhost:5432/postgres
+      - name: The migrations match the models
         run: |
-          python -m pip install --upgrade pip
-          pip install requests chromadb langgraph ollama
+          mkdir -p data
+          alembic upgrade head
+          alembic check
 
-      - name: Run Reasoning Loop Tests
-        run: python test_reasoning_loop.py
-
-      - name: Run Remediation Tests
-        run: python test_remediation.py
+  containers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose --profile demo config --quiet
+      - run: docker compose --profile demo build
+      - name: The app starts and is healthy
+        run: |
+          docker compose up -d --no-deps --wait --wait-timeout 60 app
+          curl --fail http://localhost:8080/healthz

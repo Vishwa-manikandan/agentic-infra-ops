@@ -1,0 +1,15 @@
+{% extends "door.html" %}
+{% block title %}Set up Infra-Ops{% endblock %}
+{% block content %}
+<h1>Set up Infra-Ops</h1>
+<p class="lede">Create the owner account. You can invite your team afterwards.</p>
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="stack">
+  <input type="hidden" name="tz" data-timezone value="UTC">
+  <label>Setup code<input name="code" value="{{ values.code }}" required autocomplete="off" autocapitalize="none" spellcheck="false"><small>Printed in the app's log. With Docker, run <code>docker compose logs app</code>.</small></label>
+  <label>Your name<input name="name" value="{{ values.name }}" required maxlength="80" autocomplete="name"></label>
+  <label>Email<input type="email" name="email" value="{{ values.email }}" required autocomplete="username"></label>
+  <label>Password<input type="password" name="password" required minlength="12" autocomplete="new-password"><small>At least 12 characters.</small></label>
+  <button class="button dark wide">Create account</button>
+</form>
+{% endblock %}

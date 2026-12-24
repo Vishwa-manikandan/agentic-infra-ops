@@ -1,0 +1,96 @@
+{% extends "app.html" %}
+{% block title %}Overview{% endblock %}
+{% block heading %}<p class="date">{{ local(now, "%A, %d %B") }}</p><h1>{{ greeting }}, {{ me.name.split()[0] }}</h1>{% endblock %}
+{% block tools %}
+<button class="askbar" data-ask-open>{{ ui.icon("question") }}<span>Ask about your services…</span><kbd>Ctrl K</kbd></button>
+<a class="round bell" href="/incidents?show=open" aria-label="{{ open_incidents|length }} open incidents">{{ ui.icon("bell") }}{% if open_incidents %}<i class="badge-dot"></i>{% endif %}</a>
+{% endblock %}
+{% block content %}
+<div class="grid" data-live>
+  <section class="card brief">
+    <div class="brief-head">
+      <span class="orb orange">{{ ui.icon("mark") }}</span>
+      <div><h2>Infra-Ops</h2><p class="muted">{% if last_check %}Last checked at {{ local(last_check, "%H:%M:%S") }}{% else %}First check is running{% endif %}</p></div>
+      {% if can_operate %}<form method="post" action="/check">{{ ui.csrf_field(csrf) }}<button class="button light">{{ ui.icon("refresh", "tint") }}Check now</button></form>{% endif %}
+    </div>
+    <p class="headline">{{ headline }}</p>
+    <div class="chips">
+      {% if services %}
+      <button class="button light" data-ask-open="What is failing right now, and why?">{{ ui.icon("incidents") }}What is failing?</button>
+      <button class="button light" data-ask-open="Summarise what happened yesterday.">{{ ui.icon("activity") }}Summarise yesterday</button>
+      <button class="button light" data-ask-open="Write a short report of the last 7 days.">{{ ui.icon("overview") }}Weekly report</button>
+      <a class="textlink" href="/incidents">All incidents{{ ui.icon("right") }}</a>
+      {% elif is_owner %}<a class="button dark" href="/services/new">Add a service</a>{% endif %}
+    </div>
+  </section>
+
+  <section class="card approvals">
+    <div class="card-head"><h2>Needs your approval {% if approvals %}<span class="count">{{ approvals|length }}</span>{% endif %}</h2><a class="muted" href="/incidents?show=open">View all</a></div>
+    {% if approvals %}
+      {{ ui.approval(approvals[0], csrf, can_operate, compact=true) }}
+      {% if approvals|length > 1 %}<p class="muted small more">{{ approvals|length - 1 }} more: {{ approvals[1].incident.title }}</p>{% endif %}
+    {% else %}
+      <div class="empty"><span class="orb quiet">{{ ui.icon("check") }}</span><p>Nothing to approve</p><p class="muted">When a restart could fix an incident, it waits here for your decision.</p></div>
+    {% endif %}
+  </section>
+
+  <section class="card gauge {{ 'green' if success.good else 'red' }}{{ ' blank' if not success.value }}">
+    <div class="gauge-head"><h2 class="tag">Requests succeeding</h2><a class="round" href="/services" aria-label="Open services">{{ ui.icon("arrow") }}</a></div>
+    {{ ui.dots(success.value, success.value ~ " percent" if success.value else "No data yet") }}
+    <p class="gauge-note"><span class="tag">{{ success.pill }}</span><span>{{ success.note }}</span></p>
+    {{ ui.ticks(success.ticks) }}
+  </section>
+
+  <section class="card gauge orange{{ ' blank' if not recovery.value }}">
+    <div class="gauge-head"><h2 class="tag">Time to recover</h2><a class="round" href="/incidents" aria-label="Open incidents">{{ ui.icon("arrow") }}</a></div>
+    {{ ui.dots(recovery.value, recovery.value ~ " " ~ recovery.unit if recovery.value else "No data yet") }}
+    <p class="gauge-note"><span class="tag">{{ recovery.pill }}</span><span>{{ recovery.note }}</span></p>
+    {{ ui.ticks(recovery.ticks) }}
+  </section>
+
+  <section class="card schedule">
+    <div class="card-head"><div><h2>Last 12 hours</h2><p class="muted">{{ timeline.count }} incident{{ '' if timeline.count == 1 else 's' }}{% if timeline.hidden %}, {{ timeline.hidden }} not shown{% endif %}</p></div><a class="button light" href="/incidents">Open history</a></div>
+    <div class="track">
+      <span class="now" style="left:{{ timeline.now_left }}%"><b>Now {{ local(now, "%H:%M") }}</b></span>
+      {% for chip in timeline.chips %}
+      <a class="chip lane{{ chip.lane }} {{ status_labels[chip.incident.status][1] }}" style="left:{{ chip.left }}%" href="/incidents/{{ chip.incident.id }}" title="{{ chip.incident.title }}, {{ local(chip.incident.opened_at, '%H:%M') }}">{{ chip.incident.service.name }}</a>
+      {% endfor %}
+      {% if not timeline.chips %}<p class="muted track-empty">No incidents in this time</p>{% endif %}
+      <div class="axis">{% for left, text in timeline.labels %}<span style="left:{{ left }}%">{{ text }}</span>{% endfor %}</div>
+    </div>
+    <div class="next">
+      <span class="clock">{{ interval }}s</span>
+      <div><strong>{% if active_count %}Checking every {{ interval }} seconds{% else %}Nothing to check yet{% endif %}</strong><span class="muted">Readings, alerts and logs</span></div>
+      <span class="faces">{% for s in services[:3] %}<i class="face f{{ loop.index }}">{{ s.name[0]|upper }}</i>{% endfor %}{% if services|length > 3 %}<i class="face f4">+{{ services|length - 3 }}</i>{% endif %}</span>
+    </div>
+  </section>
+
+  <section class="card priorities">
+    <div class="card-head"><div><h2>Incidents</h2><p class="muted">{{ open_incidents|length }} open</p></div><a class="button light" href="/incidents">See all</a></div>
+    {% if list %}<ul class="rows">
+    {% for i in list %}
+      <li class="{{ '' if i.is_open else 'done' }}">
+        <span class="tick {{ '' if i.is_open else 'on' }}">{% if not i.is_open %}{{ ui.icon("check") }}{% endif %}</span>
+        <div class="row-text"><a href="/incidents/{{ i.id }}">{{ i.title }}</a><span class="muted">{% if i.is_open %}Opened {{ i.opened_at|ago }}{% else %}{{ i.resolution }}, {{ i.resolved_at|ago }}{% endif %}</span></div>
+        {{ ui.pill(i.status) }}
+        <a class="button small {{ 'dark' if i.status == 'awaiting_approval' else 'soft' }}" href="/incidents/{{ i.id }}" aria-label="Open {{ i.title }}">{{ "Decide" if i.status == "awaiting_approval" else "Open" }}</a>
+      </li>
+    {% endfor %}
+    </ul>
+    {% else %}<div class="empty"><p>No incidents so far</p><p class="muted">When a service starts failing, it shows up here with its cause.</p></div>{% endif %}
+  </section>
+
+  <section class="card fleet">
+    <div class="card-head"><div><h2>Services</h2><p class="muted">{% if active_count %}{{ healthy_count }} of {{ active_count }} healthy{% else %}None yet{% endif %}</p></div><a class="button light" href="/services">Manage</a></div>
+    {% if services %}<div class="tiles">
+    {% for s in services[:6] %}
+      <div class="tile">
+        <div class="tile-head"><span class="orb o{{ loop.index0 % 4 }}">{{ s.name[0]|upper }}</span>{{ ui.pill("paused" if s.paused else s.health) }}</div>
+        <div><strong>{{ s.name }}</strong><span class="muted">{% if s.traffic_rps %}{{ "%.1f"|format(s.traffic_rps) }} requests/s{% if s.latency_ms %}, {{ s.latency_ms|round|int }} ms{% endif %}{% else %}{{ s.health_note }}{% endif %}</span></div>
+      </div>
+    {% endfor %}
+    </div>
+    {% else %}<div class="empty"><p>No services yet</p><p class="muted">{% if is_owner %}Pick them from the jobs in your Prometheus.{% else %}An owner can add them.{% endif %}</p></div>{% endif %}
+  </section>
+</div>
+{% endblock %}

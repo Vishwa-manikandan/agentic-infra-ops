@@ -1,0 +1,23 @@
+groups:
+  - name: services
+    rules:
+      # The job label on the result is how Infra-Ops matches an alert to a service.
+      - alert: HighErrorRate
+        expr: >
+          sum by (job) (rate(http_requests_total{status=~"5.."}[1m]))
+          / sum by (job) (rate(http_requests_total[1m])) > 0.1
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "More than 10% of requests to {{ $labels.job }} are failing"
+
+      - alert: SlowResponses
+        expr: >
+          histogram_quantile(0.95,
+            sum by (job, le) (rate(http_request_duration_seconds_bucket[1m]))) > 1
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Responses from {{ $labels.job }} take longer than 1 second"

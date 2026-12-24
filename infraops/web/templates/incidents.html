@@ -1,0 +1,26 @@
+{% extends "app.html" %}
+{% block title %}Incidents{% endblock %}
+{% block heading %}<h1>Incidents</h1>{% endblock %}
+{% block tools %}
+<form class="searchbar" role="search">{{ ui.icon("search") }}<input type="hidden" name="show" value="{{ show }}"><input type="search" name="q" value="{{ q }}" aria-label="Search incidents" placeholder="Search title or cause"></form>
+{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Filter"><a href="/incidents" {% if show != "open" %}aria-current="true"{% endif %}>All</a><a href="/incidents?show=open" {% if show == "open" %}aria-current="true"{% endif %}>Open</a></nav>
+<section class="card" data-live>
+{% if rows %}
+<ul class="rows">
+{% for i in rows %}
+  <li>
+    <span class="orb {{ 'orange' if i.is_open else 'quiet' }}">{{ ui.icon("incidents" if i.is_open else "check") }}</span>
+    <div class="row-text"><a href="/incidents/{{ i.id }}">{{ i.title }}</a><span class="muted">{{ i.cause or i.signals[0].text }}</span></div>
+    <span class="muted when">{{ local(i.opened_at) }}</span>
+    {{ ui.pill(i.status) }}
+  </li>
+{% endfor %}
+</ul>
+{% if pages > 1 %}<nav class="pager" aria-label="Pages">{% if page_number > 1 %}<a class="button soft" href="?show={{ show }}&q={{ q|urlencode }}&page={{ page_number - 1 }}">Newer</a>{% endif %}<span class="muted">Page {{ page_number }} of {{ pages }}</span>{% if page_number < pages %}<a class="button soft" href="?show={{ show }}&q={{ q|urlencode }}&page={{ page_number + 1 }}">Older</a>{% endif %}</nav>{% endif %}
+{% elif q %}<div class="empty"><p>Nothing matches “{{ q }}”</p><a class="button soft" href="/incidents">Clear the search</a></div>
+{% elif not watching %}<div class="empty"><p>No services are being watched</p>{% if is_owner %}<a class="button dark" href="/services/new">Add a service</a>{% endif %}</div>
+{% else %}<div class="empty"><p>{{ "Nothing is open" if show == "open" else "No incidents so far" }}</p><p class="muted">Watching {{ watching }} service{{ '' if watching == 1 else 's' }}.</p></div>{% endif %}
+</section>
+{% endblock %}

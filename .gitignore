@@ -1,32 +1,9 @@
-# Dependency and Environment directories
 __pycache__/
-*.py[cod]
-*$py.class
+*.egg-info/
+.venv/
 .env
-.venv
-env/
-venv/
-ENV/
-
-# IDEs and Editors
-.vscode/
-.idea/
-*.swp
-*.swo
-
-# OS generated files
+data/
+*.db
+.pytest_cache/
+.ruff_cache/
 .DS_Store
-Thumbs.db
-
-# Application specific
-incidents.jsonl
-*.log
-
-# Vector DB / Local Data
-chroma_db/
-*.sqlite3
-
-# Docker
-.docker/
-incidents.jsonl
-chroma_data/

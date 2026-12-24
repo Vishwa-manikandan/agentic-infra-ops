@@ -1,0 +1,48 @@
+{% extends "app.html" %}
+{% block title %}{{ incident.title }}{% endblock %}
+{% block heading %}<p class="date"><a href="/incidents">Incidents</a></p><h1>{{ incident.title }}</h1>{% endblock %}
+{% block content %}
+<div class="two" data-live>
+  <section class="card story">
+    <div class="card-head"><h2>What happened</h2>{{ ui.pill(incident.status) }}</div>
+    <ol class="events">
+    {% for e in incident.events %}
+      <li class="event {{ e.kind }}">
+        <span class="event-time">{{ local(e.at, "%H:%M:%S") }}</span>
+        <div class="event-body">
+          <strong>{% if e.kind == "hypothesis" %}Possible cause: {% endif %}{{ e.title }}</strong>
+          {% if e.detail.reasoning %}<p>{{ e.detail.reasoning }}</p>{% endif %}
+          {% if e.detail.explanation %}<p>{{ e.detail.explanation }}</p>{% endif %}
+          {% if e.detail.note %}<p>{{ e.detail.note }}</p>{% endif %}
+          {% if e.detail.patterns %}<ul class="logs">{% for p in e.detail.patterns %}<li><b>{{ p.count }}×</b><code>{{ p.text }}</code></li>{% endfor %}</ul>{% endif %}
+          {% if e.detail.evidence %}<ul class="logs">{% for p in e.detail.evidence %}<li class="{{ '' if p.matches else 'none' }}"><b>{{ p.matches }}×</b><code>{{ p.search }}</code></li>{% endfor %}</ul>{% endif %}
+          {% if e.detail.similar %}<p class="muted">Seen before:</p><ul class="plain">{% for s in e.detail.similar %}<li>{{ s }}</li>{% endfor %}</ul>{% endif %}
+        </div>
+      </li>
+    {% endfor %}
+    {% if incident.status in ("investigating", "fixing") %}<li class="event live"><span class="event-time"></span><div class="event-body"><strong class="working">{{ "Investigating. This can take a few minutes on a small machine" if incident.status == "investigating" else "Waiting for the service to recover" }}</strong></div></li>{% endif %}
+    </ol>
+  </section>
+  <aside class="side{{ " urgent" if pending }}">
+    {% if pending %}<section class="card"><h2>Needs your approval</h2>{{ ui.approval(pending, csrf, can_operate) }}</section>{% endif %}
+    <section class="card facts">
+      <h2>Summary</h2>
+      <dl>
+        <dt>Service</dt><dd>{{ incident.service.name }}</dd>
+        <dt>Opened</dt><dd>{{ local(incident.opened_at) }}</dd>
+        <dt>{{ "Open for" if incident.is_open else "Lasted" }}</dt><dd>{{ duration(incident.opened_at, incident.resolved_at) }}</dd>
+        {% if incident.cause %}<dt>Cause</dt><dd>{{ incident.cause }}</dd>{% endif %}
+        {% if incident.resolution %}<dt>Outcome</dt><dd>{{ incident.resolution }}</dd>{% endif %}
+        {% if incident.next_step %}<dt>{{ "Next step" if incident.status == "needs_human" else "To stop it happening again" }}</dt><dd>{{ incident.next_step }}</dd>{% endif %}
+        {% for a in incident.actions if a.status != "pending" %}<dt>Restart {{ a.target }}</dt><dd>{{ a.status|capitalize }}{% if a.decided_by %}, decided by {{ a.decided_by }}{% endif %}{% if a.result %}. {{ a.result }}{% endif %}</dd>{% endfor %}
+      </dl>
+      {% if can_operate and incident.is_open and incident.status != "fixing" %}
+      <div class="split">
+        {% if incident.status == "needs_human" %}<form method="post" action="/incidents/{{ incident.id }}/investigate">{{ ui.csrf_field(csrf) }}<button class="button dark wide">Investigate again</button></form>{% endif %}
+        <form method="post" action="/incidents/{{ incident.id }}/dismiss" data-confirm="Dismiss this incident? You won't hear about it again until the service has recovered." data-confirm-label="Dismiss">{{ ui.csrf_field(csrf) }}<button class="button soft wide">Dismiss</button></form>
+      </div>
+      {% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

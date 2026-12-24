@@ -1,0 +1,45 @@
+{% macro icon(name, cls="") %}<svg class="icon {{ cls }}" aria-hidden="true"><use href="/static/icons.svg#{{ name }}"/></svg>{% endmacro %}
+
+{% macro pill(status) %}{% set label, tone = status_labels[status] %}<span class="pill {{ tone }}">{{ label }}</span>{% endmacro %}
+
+{% macro csrf_field(csrf) %}<input type="hidden" name="csrf" value="{{ csrf }}">{% endmacro %}
+
+{# Numbers drawn as a grid of squares, 5 wide and 7 high per digit. #}
+{% set glyphs = {
+  "0": "01110100011000110001100011000101110", "1": "00100011000010000100001000010001110",
+  "2": "01110100010000100110010001000011111", "3": "11110000010000101110000010000111110",
+  "4": "00010001100101010010111110001000010", "5": "11111100001111000001000011000101110",
+  "6": "01110100001000011110100011000101110", "7": "11111000010001000100010000100001000",
+  "8": "01110100011000101110100011000101110", "9": "01110100011000101111000010000101110",
+  "-": "00000000000000011111000000000000000" } %}
+{% macro dots(value, label) %}
+{% set text = value or "--" %}
+<svg class="dots" viewBox="0 0 {{ text|length * 60 - 11 }} 69" role="img" aria-label="{{ label }}">
+{%- for char in text %}{% set x0 = loop.index0 * 60 %}{% for bit in glyphs[char] %}{% if bit == "1" %}<rect x="{{ x0 + (loop.index0 % 5) * 10 }}" y="{{ (loop.index0 // 5) * 10 }}" width="8.600" height="8.600" rx="1"/>{% endif %}{% endfor %}{% endfor -%}
+</svg>
+{% endmacro %}
+
+{% macro ticks(heights) %}
+<svg class="ticks" viewBox="0 0 {{ heights|length * 5 }} 26" preserveAspectRatio="none" aria-hidden="true">
+{%- for height in heights %}{% set size = 4 + height * 0.22 %}<rect x="{{ loop.index0 * 5 + 1.500 }}" y="{{ 26 - size }}" width="1.700" height="{{ size }}"{% if not height %} opacity=".45"{% endif %}/>{% endfor -%}
+</svg>
+{% endmacro %}
+
+{% macro approval(action, csrf, can_operate, compact=false) %}
+<div class="approval">
+  <div class="approval-head">
+    <span class="orb gold">{{ icon("refresh") }}</span>
+    <div><strong>Restart {{ action.target }}</strong><span class="muted">{{ action.incident.title }}, {{ action.created_at|ago }}</span></div>
+  </div>
+  <p class="reason">{{ action.reason }}</p>
+  {% if can_operate %}
+  <div class="split">
+    <form method="post" action="/actions/{{ action.id }}/approve" data-confirm="Restart {{ action.target }} now? Requests in progress may fail for a few seconds." data-confirm-label="Restart {{ action.target }}">
+      {{ csrf_field(csrf) }}<button class="button dark wide">Approve restart</button>
+    </form>
+    {% if compact %}<a class="button soft wide" href="/incidents/{{ action.incident_id }}">Review</a>
+    {% else %}<form method="post" action="/actions/{{ action.id }}/reject">{{ csrf_field(csrf) }}<button class="button soft wide">Decline</button></form>{% endif %}
+  </div>
+  {% else %}<p class="muted">An operator or owner can approve this.</p>{% endif %}
+</div>
+{% endmacro %}

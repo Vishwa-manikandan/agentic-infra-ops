@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<defs><style>symbol{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<symbol id="mark" viewBox="0 0 24 24"><path stroke-width="2.6" d="M2.5 12h4l3-7.5 5 15 3-7.5h4"/></symbol>
+<symbol id="overview" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></g></symbol>
+<symbol id="incidents" viewBox="0 0 24 24"><path d="M12 4 2.8 19.5h18.4zM12 10v4.2M12 16.9v.1"/></symbol>
+<symbol id="services" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="6.5" rx="2"/><rect x="3.5" y="13.5" width="17" height="6.5" rx="2"/><path d="M7.2 7.25h.1M7.2 16.75h.1"/></symbol>
+<symbol id="activity" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.1M4.5 12h.1M4.5 18h.1"/></symbol>
+<symbol id="team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.4"/><path d="M2.8 19.5c.5-3.6 3-5.4 6.2-5.4s5.700 1.800 6.200 5.400M16 4.900a3.400 3.400 0 0 1 0 6.200M18 14.500c1.800.8 2.900 2.500 3.200 5"/></symbol>
+<symbol id="settings" viewBox="0 0 24 24"><path d="M4 7h9M18.500 7H20M4 17h1.500M11 17h9"/><circle cx="15.700" cy="7" r="2.600"/><circle cx="8.200" cy="17" r="2.600"/></symbol>
+<symbol id="bell" viewBox="0 0 24 24"><path d="M6 16.500V11a6 6 0 0 1 12 0v5.500l1.500 1.500h-15zM10 20.500h4"/></symbol>
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M7 17 17 7M9 7h8v8"/></symbol>
+<symbol id="right" viewBox="0 0 24 24"><path d="M4 12h16M14 6l6 6-6 6"/></symbol>
+<symbol id="check" viewBox="0 0 24 24"><path stroke-width="2.600" d="m6 12.500 4 4 8-9"/></symbol>
+<symbol id="refresh" viewBox="0 0 24 24"><path d="M20 11.500A8 8 0 1 0 18 17M20 5v6.500h-6.500"/></symbol>
+<symbol id="question" viewBox="0 0 24 24"><path d="M4 5.500h16v11h-9L6.500 20v-3.500H4z"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="6"/><path d="m15 15 5 5"/></symbol>
+</svg>
