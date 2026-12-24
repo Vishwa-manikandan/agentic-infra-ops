@@ -1,0 +1,20 @@
+{% extends "app.html" %}
+{% block title %}Settings{% endblock %}
+{% block heading %}<h1>Settings</h1>{% endblock %}
+{% block content %}
+<div class="two">
+<section class="card">
+  <h2>Connections</h2>
+  <p class="muted">Addresses are set where the app is deployed, in <code>.env</code>.</p>
+  <ul class="rows">{% for c in connections %}<li><span class="orb o{{ loop.index0 }}">{{ c.name[0] }}</span><div class="row-text"><strong>{{ c.name }}</strong><span class="muted">{{ c.problem or c.purpose ~ ", " ~ c.address }}</span></div><span class="pill {{ 'red' if c.problem else 'green' }}">{{ "Problem" if c.problem else "Connected" }}</span></li>{% endfor %}
+  <li><span class="orb quiet">{{ ui.icon("bell") }}</span><div class="row-text"><strong>Notifications</strong><span class="muted">{{ "Sent to your webhook" if notifications else "Set NOTIFY_WEBHOOK_URL to get a message when something needs you" }}</span></div><span class="pill {{ 'green' if notifications else 'grey' }}">{{ "On" if notifications else "Off" }}</span></li></ul>
+</section>
+<aside class="side"><section class="card">
+  <h2>Checks and model</h2>
+  <form method="post" action="/settings" class="stack">{{ ui.csrf_field(csrf) }}
+    <label>Check every (seconds)<input type="number" name="interval" value="{{ interval }}" min="15" max="600" required></label>
+    <label>Model<select name="model">{% for m in models %}<option {% if m == model %}selected{% endif %}>{{ m }}</option>{% endfor %}</select><small>Larger models give better answers and take longer. Install more with <code>ollama pull</code>.</small></label>
+    <button class="button dark wide">Save settings</button></form>
+</section></aside>
+</div>
+{% endblock %}

@@ -1,0 +1,14 @@
+{% extends "door.html" %}
+{% block title %}Infra-Ops{% endblock %}
+{% block content %}
+{% if link.purpose == "invite" %}<h1>Join Infra-Ops</h1><p class="lede">You were invited as {{ link.email }}.</p>
+{% else %}<h1>Choose a new password</h1><p class="lede">For {{ link.email }}. Your other devices will be signed out.</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+<form method="post" class="stack">
+  <input type="hidden" name="tz" data-timezone value="UTC">
+  <input type="hidden" name="username" value="{{ link.email }}" autocomplete="username">
+  {% if link.purpose == "invite" %}<label>Your name<input name="name" value="{{ name }}" required maxlength="80" autocomplete="name"></label>{% endif %}
+  <label>Password<input type="password" name="password" required minlength="12" autocomplete="new-password"><small>At least 12 characters.</small></label>
+  <button class="button dark wide">{{ "Join" if link.purpose == "invite" else "Save password" }}</button>
+</form>
+{% endblock %}

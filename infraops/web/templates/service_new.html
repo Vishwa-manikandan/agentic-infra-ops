@@ -1,0 +1,24 @@
+{% extends "app.html" %}
+{% block title %}Add a service{% endblock %}
+{% block heading %}<p class="date"><a href="/services">Services</a></p><h1>Add a service</h1>{% endblock %}
+{% block content %}
+<section class="card narrow">
+  {% if found.problem %}<p class="error" role="alert">{{ found.problem }}</p>{% endif %}
+  {% if found.jobs %}
+  <h2>Found in your Prometheus</h2>
+  <p class="muted">Choose what to watch. You can change the limits afterwards.</p>
+  <form method="post" action="/services/watch" class="stack">
+    {{ ui.csrf_field(csrf) }}
+    <div class="picks">
+    {% for j in found.jobs %}
+      <label class="pick"><input type="checkbox" name="job" value="{{ j.name }}" {% if j.container %}checked{% endif %}><span><strong>{{ j.name }}</strong><span class="muted">{{ "Container found, so its logs can be read" if j.container else "No container with this name, so readings only" }}</span></span>{{ ui.pill("healthy" if j.up else "failing") }}</label>
+    {% endfor %}
+    </div>
+    {% if found.containers %}<label class="switch"><input type="checkbox" name="allow_restart"><span><strong>Allow restarts</strong><span class="muted">Infra-Ops may ask to restart these containers. A person approves every restart.</span></span></label>{% endif %}
+    <button class="button dark">Start watching</button>
+  </form>
+  {% elif not found.problem %}
+  <div class="empty"><p>No new jobs in Prometheus</p><p class="muted">Every job is already being watched. To add another, give it a job in <code>prometheus.yml</code>, reload Prometheus, and come back.</p><a class="button soft" href="/services/new">Look again</a></div>
+  {% else %}<a class="button dark" href="/services/new">Try again</a>{% endif %}
+</section>
+{% endblock %}

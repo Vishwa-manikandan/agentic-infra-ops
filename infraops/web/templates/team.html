@@ -1,0 +1,36 @@
+{% extends "app.html" %}
+{% block title %}Team{% endblock %}
+{% block heading %}<h1>Team</h1>{% endblock %}
+{% block content %}
+{% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+{% if link %}<section class="card linkcard"><h2>{{ "Invite link" if purpose == "invite" else "Password reset link" }} for {{ link_for }}</h2><p class="muted">Send it to them yourself. It works once, for {{ "7 days" if purpose == "invite" else "24 hours" }}, and isn't shown again.</p><div class="ask-row"><input readonly value="{{ link }}" aria-label="Link" data-copy-source><button class="button dark" type="button" data-copy>Copy link</button></div></section>{% endif %}
+<div class="two">
+<section class="card">
+  <h2>People</h2>
+  <ul class="rows people">
+  {% for p in people %}
+    <li>
+      <span class="orb o{{ loop.index0 % 4 }}">{{ p.name[0]|upper }}</span>
+      <div class="row-text"><strong>{{ p.name }}{% if p.id == me.id %} (you){% endif %}</strong><span class="muted">{{ p.email }}</span></div>
+      {% if is_owner and p.id != me.id %}
+      <form method="post" action="/team/{{ p.id }}" class="inline">{{ ui.csrf_field(csrf) }}
+        <select name="role" aria-label="Role for {{ p.name }}">{% for r in ("owner", "operator", "viewer") %}<option value="{{ r }}" {% if r == p.role %}selected{% endif %}>{{ r|capitalize }}</option>{% endfor %}</select>
+        <label class="mini"><input type="checkbox" name="active" {% if p.active %}checked{% endif %}>Can sign in</label>
+        <button class="button small soft">Save</button></form>
+      <form method="post" action="/team/link">{{ ui.csrf_field(csrf) }}<input type="hidden" name="purpose" value="reset"><input type="hidden" name="email" value="{{ p.email }}"><button class="button small soft">Reset link</button></form>
+      {% else %}<span class="pill grey">{{ p.role|capitalize if p.active else "Access off" }}</span>{% endif %}
+    </li>
+  {% endfor %}
+  {% for i in invites %}<li class="done"><span class="orb quiet">{{ ui.icon("team") }}</span><div class="row-text"><strong>{{ i.email }}</strong><span class="muted">Invited as {{ i.role }}. The link works until {{ local(i.expires_at) }}</span></div></li>{% endfor %}
+  </ul>
+</section>
+<aside class="side"><section class="card">
+  {% if is_owner %}<h2>Invite someone</h2>
+  <form method="post" action="/team/link" class="stack">{{ ui.csrf_field(csrf) }}<input type="hidden" name="purpose" value="invite">
+    <label>Email<input type="email" name="email" required></label>
+    <label>Role<select name="role"><option value="operator">Operator</option><option value="viewer">Viewer</option><option value="owner">Owner</option></select></label>
+    <button class="button dark wide">Create invite link</button></form>{% else %}<h2>Roles</h2>{% endif %}
+  <dl class="roles"><dt>Viewer</dt><dd>Sees everything, changes nothing.</dd><dt>Operator</dt><dd>Also approves restarts and handles incidents.</dd><dt>Owner</dt><dd>Also manages services, people and settings.</dd></dl>
+</section></aside>
+</div>
+{% endblock %}

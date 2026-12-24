@@ -1,0 +1,24 @@
+{% extends "app.html" %}
+{% block title %}Services{% endblock %}
+{% block heading %}<h1>Services</h1>{% endblock %}
+{% block tools %}{% if is_owner %}<a class="button dark" href="/services/new">{{ ui.icon("plus") }}Add a service</a>{% endif %}{% endblock %}
+{% block content %}
+<section data-live>
+{% if rows %}<div class="service-grid">
+{% for s in rows %}
+  <article class="card service">
+    <div class="tile-head"><span class="orb o{{ loop.index0 % 4 }}">{{ s.name[0]|upper }}</span>{{ ui.pill("paused" if s.paused else s.health) }}</div>
+    <h2>{{ s.name }}</h2>
+    <p class="muted note">{{ "Checks are paused" if s.paused else s.health_note }}</p>
+    <dl class="readings">
+      <div><dt>Failing</dt><dd>{{ "%.1f%%"|format(s.error_pct) if s.error_pct is not none else "–" }}</dd></div>
+      <div><dt>95% within</dt><dd>{{ "%d ms"|format(s.latency_ms|round) if s.latency_ms is not none else "–" }}</dd></div>
+      <div><dt>Requests</dt><dd>{{ "%.1f/s"|format(s.traffic_rps) if s.traffic_rps is not none else "–" }}</dd></div>
+    </dl>
+    <div class="service-foot"><span class="muted">{{ "Restarts allowed, with approval" if s.allow_restart else "Advice only" }}</span>{% if is_owner %}<a class="button small soft" href="/services/{{ s.id }}" aria-label="Edit {{ s.name }}">Edit</a>{% endif %}</div>
+  </article>
+{% endfor %}
+</div>
+{% else %}<div class="card empty"><p>No services are being watched</p>{% if is_owner %}<p class="muted">Pick them from the jobs in your Prometheus.</p><a class="button dark" href="/services/new">Add a service</a>{% else %}<p class="muted">An owner can add them.</p>{% endif %}</div>{% endif %}
+</section>
+{% endblock %}

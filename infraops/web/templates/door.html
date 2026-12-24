@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% import "macros.html" as ui with context %}
+{% block body %}
+<main class="door">
+  <div class="door-card">
+    <span class="logo">{{ ui.icon("mark") }}</span>
+    {% block content %}{% endblock %}
+  </div>
+</main>
+{% endblock %}

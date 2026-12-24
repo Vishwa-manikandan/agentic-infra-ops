@@ -1,61 +1,111 @@
+name: infraops
+
 services:
-  toy-service:
-    build: ./toy_app
-    container_name: toy-service
+  app:
+    build: .
+    restart: unless-stopped
     ports:
-      - "8000:8000"
-    logging:
-      driver: "json-file"
-      options:
-        tag: "toy-service"
+      - "${BIND_ADDRESS:-127.0.0.1}:8080:8080"
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:////data/infraops.db}
+      PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+      SETUP_CODE: ${SETUP_CODE:-}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1}
+      PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
+      LOKI_URL: ${LOKI_URL:-http://loki:3100}
+      OLLAMA_URL: ${OLLAMA_URL:-http://ollama:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:7b}
+      OLLAMA_TIMEOUT_SECONDS: ${OLLAMA_TIMEOUT_SECONDS:-180}
+      DOCKER_HOST: tcp://docker-proxy:2375
+      NOTIFY_WEBHOOK_URL: ${NOTIFY_WEBHOOK_URL:-}
+    volumes:
+      - app-data:/data
+    networks: [default, docker-api]
+    depends_on: [prometheus, loki, ollama, docker-proxy]
+
+  # The only container that can see the Docker socket. deploy/docker-proxy.cfg lists the few
+  # requests it passes on: reading containers and their logs, and restarting one.
+  docker-proxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    user: root  # the socket belongs to root
+    cap_drop: [ALL]
+    read_only: true
+    volumes:
+      - ./deploy/docker-proxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [docker-api]
 
   prometheus:
-    image: prom/prometheus:latest
-    container_name: prometheus
+    image: prom/prometheus:v3.17.0
+    restart: unless-stopped
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     volumes:
-      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - ./deploy/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
 
   loki:
-    image: grafana/loki:latest
-    container_name: loki
-    ports:
-      - "3100:3100"
-    command: -config.file=/etc/loki/local-config.yaml
-
-  promtail:
-    image: grafana/promtail:latest
-    container_name: promtail
+    image: grafana/loki:3.7.11
+    restart: unless-stopped
     volumes:
-      - ./promtail/config.yml:/etc/promtail/config.yml:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-      - /var/run/docker.sock:/var/run/docker.sock
-    command: -config.file=/etc/promtail/config.yml
-    depends_on:
-      - loki
+      - loki-data:/loki
 
-  chromadb:
-    image: chromadb/chroma:latest
-    container_name: chromadb
-    ports:
-      - "8001:8000"
+  alloy:
+    image: grafana/alloy:v1.23.0
+    restart: unless-stopped
+    command: run --storage.path=/var/lib/alloy/data /etc/alloy/config.alloy
     volumes:
-      - ./chroma_data:/chroma/chroma
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      - ./deploy/alloy.alloy:/etc/alloy/config.alloy:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [default, docker-api]
+    depends_on: [loki, docker-proxy]
 
-  log-ingestor:
-    build: ./log_ingestor
-    container_name: log-ingestor
-    depends_on:
-      - loki
-      - chromadb
+  ollama:
+    image: ollama/ollama:0.40.25
+    restart: unless-stopped
+    volumes:
+      - ollama-data:/root/.ollama
+
+  # Downloads the models once, then exits.
+  models:
+    image: ollama/ollama:0.40.25
     environment:
-      - LOKI_URL=http://loki:3100
-      - CHROMA_URL=http://chromadb:8000
-      - OLLAMA_URL=http://host.docker.internal:11434
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >
+        until ollama list >/dev/null 2>&1; do sleep 1; done;
+        ollama pull ${OLLAMA_MODEL:-qwen2.5:7b} && ollama pull nomic-embed-text
+    depends_on: [ollama]
+
+  checkout:
+    profiles: [demo]
+    build: ./demo
+    environment:
+      SERVICE_NAME: checkout
+      LEAK_AFTER_SECONDS: ${DEMO_LEAK_AFTER_SECONDS:-240}
+
+  catalog:
+    profiles: [demo]
+    build: ./demo
+    environment:
+      SERVICE_NAME: catalog
+
+  notifications:
+    profiles: [demo]
+    build: ./demo
+    environment:
+      SERVICE_NAME: notifications
+
+networks:
+  docker-api:
+    internal: true
+
+volumes:
+  app-data:
+  prometheus-data:
+  loki-data:
+  alloy-data:
+  ollama-data:

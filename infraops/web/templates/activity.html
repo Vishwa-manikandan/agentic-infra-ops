@@ -1,0 +1,10 @@
+{% extends "app.html" %}
+{% block title %}Activity{% endblock %}
+{% block heading %}<h1>Activity</h1>{% endblock %}
+{% block content %}
+<section class="card" data-live>
+{% if rows %}<ul class="rows">{% for a in rows %}<li><span class="orb {{ 'orange' if a.actor == 'Infra-Ops' else 'o1' }}">{% if a.actor == "Infra-Ops" %}{{ ui.icon("mark") }}{% else %}{{ a.actor[0]|upper }}{% endif %}</span><div class="row-text"><strong>{{ a.summary }}</strong><span class="muted">{{ a.actor }}</span></div><span class="muted when">{{ local(a.at) }}</span></li>{% endfor %}</ul>
+{% if pages > 1 %}<nav class="pager" aria-label="Pages">{% if page_number > 1 %}<a class="button soft" href="?page={{ page_number - 1 }}">Newer</a>{% endif %}<span class="muted">Page {{ page_number }} of {{ pages }}</span>{% if page_number < pages %}<a class="button soft" href="?page={{ page_number + 1 }}">Older</a>{% endif %}</nav>{% endif %}
+{% else %}<div class="empty"><p>Nothing here yet</p></div>{% endif %}
+</section>
+{% endblock %}
