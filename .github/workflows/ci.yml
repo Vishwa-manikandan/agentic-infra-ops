@@ -48,6 +48,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker compose --profile demo config --quiet
+      - name: The HTTPS setup is valid
+        run: |
+          DOMAIN=ops.example.com docker compose -f docker-compose.yml -f docker-compose.https.yml config --quiet
+          docker run --rm -e DOMAIN=ops.example.com -v "$PWD/deploy/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.11-alpine caddy validate --config /etc/caddy/Caddyfile
+      - name: Loki accepts its configuration
+        run: docker run --rm -v "$PWD/deploy/loki.yml:/loki.yml:ro" grafana/loki:3.7.11 -config.file=/loki.yml -verify-config
       - run: docker compose --profile demo build
       - name: The app starts and is healthy
         run: |

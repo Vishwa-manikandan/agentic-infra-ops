@@ -8,6 +8,7 @@ monitor and the investigator can act on the same incident without overwriting ea
 import logging
 import math
 import threading
+from collections import defaultdict
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -35,11 +36,12 @@ from ..models import (
     Service,
 )
 from ..sources import SourceError
-from ..sources.docker import Docker
+from ..sources.docker import ContainerState, Docker
 from ..sources.loki import LogPattern, Loki
-from ..sources.ollama import ModelError, Ollama
+from ..sources.ollama import ModelError, ModelMissing, Ollama
 from ..sources.prometheus import Prometheus, promql_string
 from .accounts import audit, tidy
+from .downloads import ModelDownloads
 
 logger = logging.getLogger("infraops.engine")
 
@@ -83,11 +85,17 @@ class Engine:
         self.loki = loki or Loki(config.loki_url)
         self.docker = docker or Docker(config.docker_host)
         self.ollama = ollama or Ollama(config.ollama_url, config.ollama_timeout_seconds)
+        self.downloads = ModelDownloads(self.ollama, self._model_download_ended)
         self.last_check_at: datetime | None = None
+        self.last_message: tuple[datetime, str] | None = None  # when, and what went wrong
+        self._waiting_for_model: set[int] = set()
         self._checking = threading.Lock()
         self._stop = threading.Event()
         self._wake = threading.Event()
-        self._investigations = ThreadPoolExecutor(1, thread_name_prefix="investigate")
+        # Several at once, so a crashed container isn't held up by a slow question to the model.
+        # The model itself still answers one question at a time.
+        self._investigations = ThreadPoolExecutor(4, thread_name_prefix="investigate")
+        self._one_per_incident: defaultdict[int, threading.Lock] = defaultdict(threading.Lock)
         self._fixes = ThreadPoolExecutor(2, thread_name_prefix="fix")
         self._loop: threading.Thread | None = None
 
@@ -109,6 +117,7 @@ class Engine:
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
+                self.prepare_models()
                 self.check_all()
             except Exception:
                 logger.exception("A check failed; trying again at the next one")
@@ -153,6 +162,22 @@ class Engine:
     @property
     def model(self) -> str:
         return self.preference("model", self.config.ollama_model)
+
+    def prepare_models(self) -> None:
+        """Download what the app needs and Ollama doesn't have yet, in the background."""
+        if self.downloads.ensure([self.model, self.config.ollama_embed_model]):
+            self._release_waiting()
+
+    def _model_download_ended(self) -> None:
+        # Also after a failure: the investigation then hands over and says what went wrong.
+        self._release_waiting()
+        if not self.downloads.problem:
+            self.prepare_models()  # the next missing one
+
+    def _release_waiting(self) -> None:
+        for incident_id in list(self._waiting_for_model):
+            self._waiting_for_model.discard(incident_id)
+            self.queue_investigation(incident_id)
 
     # --- Checking -----------------------------------------------------------------------
 
@@ -237,6 +262,7 @@ class Engine:
     def _apply(self, service_id: int, reading: Reading) -> None:
         opened: int | None = None
         notice: str | None = None
+        latest: Incident | None = None
         try:
             with self.db.session() as session:
                 service = session.get(Service, service_id)
@@ -274,7 +300,7 @@ class Engine:
             logger.info("Service %s already has an open incident", service_id)
             return
         if notice:
-            self.notify(notice)
+            self.notify(notice, latest.id)
         if opened:
             self.queue_investigation(opened)
 
@@ -351,8 +377,9 @@ class Engine:
         if fixing:
             if not incident.actions or incident.actions[-1].status != ActionStatus.SUCCEEDED:
                 return None
-            if reading.error_pct is None:
-                # Up but idle: that does not prove the restart worked.
+            only_down = all(signal["kind"] == "down" for signal in incident.signals)
+            if reading.error_pct is None and not only_down:
+                # Up but idle: that does not prove that requests succeed again.
                 return self._fix_timed_out(session, incident)
         incident.clear_checks += 1
         if incident.clear_checks < CLEAR_CHECKS_TO_RESOLVE:
@@ -383,6 +410,10 @@ class Engine:
             return None  # shutting down; resume_after_restart picks it up
 
     def run_investigation(self, incident_id: int) -> None:
+        with self._one_per_incident[incident_id]:
+            self._investigate(incident_id)
+
+    def _investigate(self, incident_id: int) -> None:
         with self.db.session() as session:
             incident = session.get(Incident, incident_id)
             if not incident or incident.status != IncidentStatus.INVESTIGATING:
@@ -402,6 +433,8 @@ class Engine:
         try:
             tools = _InvestigationTools(self, incident_id, service)
             outcome = investigate(subject, tools, record)
+        except ModelMissing:
+            self._wait_for_model(incident_id)
         except SourceError as error:
             hint = " Fix that, then investigate again."
             self._finish(incident_id, None, f"{error}{hint}")
@@ -415,6 +448,27 @@ class Engine:
         else:
             self._finish(incident_id, outcome, "")
 
+    def _wait_for_model(self, incident_id: int) -> None:
+        """Keep the incident until the model is there, instead of handing it to a person."""
+        # Listed first: the download may end at any moment from here on.
+        self._waiting_for_model.add(incident_id)
+        self.prepare_models()
+        if self.downloads.problem:
+            self._waiting_for_model.discard(incident_id)
+            self._finish(
+                incident_id, None, f"{self.downloads.problem} An owner can fix this in Settings."
+            )
+            return
+        title = "Waiting for the AI model to finish downloading"
+        with self.db.session() as session:
+            told = session.scalar(
+                select(IncidentEvent.id).where(
+                    IncidentEvent.incident_id == incident_id, IncidentEvent.title == title
+                )
+            )
+            if not told:
+                self._event(session, incident_id, "waiting", title)
+
     def _finish(self, incident_id: int, outcome: Outcome | None, problem: str) -> None:
         with self.db.session() as session:
             incident = session.get(Incident, incident_id)
@@ -422,7 +476,7 @@ class Engine:
                 return
             if outcome and outcome.confirmed:
                 incident.cause = outcome.cause
-                incident.next_step = outcome.diagnosis.lasting_fix
+                incident.next_step = outcome.next_step
             # Settings may have changed while the model was thinking.
             if (
                 outcome
@@ -441,7 +495,7 @@ class Engine:
                         incident_id=incident_id,
                         kind="restart",
                         target=target,
-                        reason=outcome.diagnosis.explanation,
+                        reason=outcome.explanation,
                     )
                 )
                 notice = f"Approval needed: restart {target}. {incident.title}."
@@ -452,13 +506,13 @@ class Engine:
                     title, step = "Cause found, and it needs a person", incident.next_step
                 else:
                     title = "A person needs to look at this"
-                    step = "No cause could be confirmed from the logs. Check recent changes first."
+                    step = outcome.next_step
                 if not self._hand_over(
                     session, incident_id, IncidentStatus.INVESTIGATING, title, step
                 ):
                     return  # resolved or dismissed in the meantime
                 notice = f"{incident.title}: {step}"
-        self.notify(notice)
+        self.notify(notice, incident_id)
 
     def investigate_again(self, incident_id: int, actor: str) -> None:
         with self.db.session() as session:
@@ -504,6 +558,38 @@ class Engine:
                 actor,
                 f"Approved restarting {action.target} (incident {action.incident_id})",
             )
+        return self._fixes.submit(self._run_action, action_id)
+
+    def restart_now(self, incident_id: int, actor: str) -> Future:
+        """A person decides to restart, where the investigation didn't suggest it."""
+        with self.db.session() as session:
+            incident = session.get(Incident, incident_id)
+            if not incident:
+                raise ActionConflict("That incident no longer exists.")
+            if not self.can_restart(incident.service):
+                raise ActionConflict("Restarts are turned off for this service.")
+            if not self._move(
+                session, incident_id, (IncidentStatus.NEEDS_HUMAN,), IncidentStatus.FIXING
+            ):
+                raise ActionConflict(
+                    "This incident has moved on. Its current state is shown below."
+                )
+            target = incident.service.container
+            incident.clear_checks = 0
+            action = Action(
+                incident_id=incident_id,
+                kind="restart",
+                target=target,
+                reason=f"{actor} chose to restart it.",
+                status=ActionStatus.RUNNING,
+                decided_by=actor,
+                decided_at=utcnow(),
+            )
+            session.add(action)
+            session.flush()
+            action_id = action.id
+            self._event(session, incident_id, "person", f"{actor} restarted {target}")
+            audit(session, actor, f"Restarted {target} (incident {incident_id})")
         return self._fixes.submit(self._run_action, action_id)
 
     def reject(self, action_id: int, actor: str) -> None:
@@ -580,7 +666,7 @@ class Engine:
         if error is None:
             self.check_soon()
         else:
-            self.notify(f"Restarting {target} failed: {error}")
+            self.notify(f"Restarting {target} failed: {error}", incident_id)
 
     # --- Shared steps -------------------------------------------------------------------
 
@@ -622,14 +708,27 @@ class Engine:
             )
         )
 
-    def notify(self, text: str) -> None:
+    def notify(self, text: str, incident_id: int | None = None) -> str:
+        """Send a message to the webhook. Returns what went wrong, or nothing."""
         if not self.config.notify_webhook_url:
-            return
-        message = f"{text} {self.config.public_url}/incidents"
+            return "No webhook is set."
+        where = f"/incidents/{incident_id}" if incident_id else ""
+        problem = ""
         try:
-            httpx.post(self.config.notify_webhook_url, json={"text": message}, timeout=8)
-        except httpx.HTTPError as error:
-            logger.warning("The notification could not be sent: %s", type(error).__name__)
+            response = httpx.post(
+                self.config.notify_webhook_url,
+                json={"text": f"{text} {self.config.public_url}{where}"},
+                timeout=8,
+            )
+            if not response.is_success:
+                problem = f"The webhook answered with an error ({response.status_code})."
+        except (httpx.HTTPError, httpx.InvalidURL) as error:
+            # Never the address: it works like a password.
+            problem = f"The webhook can't be reached ({type(error).__name__})."
+        if problem:
+            logger.warning("A message was not delivered. %s", problem)
+        self.last_message = (utcnow(), problem)
+        return problem
 
 
 class _InvestigationTools:
@@ -637,6 +736,15 @@ class _InvestigationTools:
 
     def __init__(self, engine: Engine, incident_id: int, service: Service):
         self.engine, self.incident_id, self.service = engine, incident_id, service
+
+    def container(self) -> ContainerState | None:
+        if not self.engine.docker.enabled or not self.service.container:
+            return None
+        try:
+            return self.engine.docker.state(self.service.container)
+        except SourceError as error:
+            logger.info("Investigating without the container's state: %s", error)
+            return None
 
     def recent_errors(self) -> list[LogPattern]:
         if not self.service.log_selector:

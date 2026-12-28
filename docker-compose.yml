@@ -50,6 +50,7 @@ services:
     image: grafana/loki:3.7.11
     restart: unless-stopped
     volumes:
+      - ./deploy/loki.yml:/etc/loki/local-config.yaml:ro
       - loki-data:/loki
 
   alloy:
@@ -62,23 +63,12 @@ services:
     networks: [default, docker-api]
     depends_on: [loki, docker-proxy]
 
+  # The app downloads the models it needs into this one.
   ollama:
     image: ollama/ollama:0.40.25
     restart: unless-stopped
     volumes:
       - ollama-data:/root/.ollama
-
-  # Downloads the models once, then exits.
-  models:
-    image: ollama/ollama:0.40.25
-    environment:
-      OLLAMA_HOST: http://ollama:11434
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - >
-        until ollama list >/dev/null 2>&1; do sleep 1; done;
-        ollama pull ${OLLAMA_MODEL:-qwen2.5:7b} && ollama pull nomic-embed-text
-    depends_on: [ollama]
 
   checkout:
     profiles: [demo]

@@ -1,0 +1,25 @@
+# Adds HTTPS for a server with its own domain name. Set DOMAIN in .env, then:
+#   docker compose -f docker-compose.yml -f docker-compose.https.yml up --build -d
+services:
+  app:
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env, for example ops.example.com}
+      # Only Caddy and this machine can reach the app, so Docker's private addresses are trusted
+      # to say who the visitor is.
+      TRUSTED_PROXIES: 127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+
+  caddy:
+    image: caddy:2.11-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [app]
+
+volumes:
+  caddy-data:

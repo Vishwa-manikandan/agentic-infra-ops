@@ -3,6 +3,7 @@
 import json
 import threading
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -12,6 +13,16 @@ from . import SourceError
 
 class ModelError(SourceError):
     """The model is unreachable, missing, or did not give a usable reply."""
+
+
+class ModelMissing(ModelError):
+    """The model has not been downloaded."""
+
+
+@dataclass(frozen=True)
+class Progress:
+    done: int  # bytes
+    total: int
 
 
 class Ollama:
@@ -95,9 +106,38 @@ class Ollama:
             raise ModelError(f"The model can't be reached at {self.base_url}.") from error
         return sorted(m["name"].removesuffix(":latest") for m in response.json()["models"])
 
+    def pull(self, model: str) -> Iterator[Progress]:
+        """Download a model. Ollama continues a download that was cut off earlier."""
+        layers: dict[str, Progress] = {}
+        try:
+            with self._http.stream(
+                "POST", "/api/pull", json={"model": model}, timeout=httpx.Timeout(300, connect=5)
+            ) as response:
+                if response.status_code >= 400:
+                    response.read()
+                    self._raise_for_status(response, model)
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    update = json.loads(line)
+                    if "error" in update:
+                        raise ModelError(
+                            f"The model {model} couldn't be downloaded: {update['error'][:200]}"
+                        )
+                    if update.get("total"):
+                        layers[update.get("digest", "")] = Progress(
+                            update.get("completed", 0), update["total"]
+                        )
+                        yield Progress(
+                            sum(p.done for p in layers.values()),
+                            sum(p.total for p in layers.values()),
+                        )
+        except httpx.HTTPError as error:
+            raise ModelError(f"The download of {model} was interrupted.") from error
+
     @staticmethod
     def _raise_for_status(response: httpx.Response, model: str) -> None:
         if response.status_code == 404:
-            raise ModelError(f"The model {model} isn't installed. Run: ollama pull {model}")
+            raise ModelMissing(f"The model {model} isn't installed yet.")
         if response.status_code >= 400:
             raise ModelError(f"The model server returned an error ({response.status_code}).")

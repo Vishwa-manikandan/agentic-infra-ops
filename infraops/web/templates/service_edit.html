@@ -1,6 +1,6 @@
 {% extends "app.html" %}
 {% block title %}{{ service.name }}{% endblock %}
-{% block heading %}<p class="date"><a href="/services">Services</a></p><h1>{{ service.name or "Service" }}</h1>{% endblock %}
+{% block heading %}<p class="date"><a href="/services">Services</a> / <a href="/services/{{ service.id }}">{{ service.name or "Service" }}</a></p><h1>Settings</h1>{% endblock %}
 {% block content %}
 <section class="card narrow">
   {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}

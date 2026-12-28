@@ -2,6 +2,7 @@ import json
 import os
 import re
 import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -27,6 +28,11 @@ class World:
         self.logs = []
         self.restarts = []
         self.docker_status = 204
+        self.container = {"Status": "running", "ExitCode": 0, "OOMKilled": False}
+        self.restart_count = 0
+        self.installed = ["qwen2.5:7b", "nomic-embed-text:latest"]
+        self.pull_error = ""
+        self.pulled = []
         self.prometheus_down = self.loki_down = self.model_down = False
         self.replies = {}
         self.prompts = []
@@ -74,13 +80,23 @@ class World:
         if request.method == "POST":
             self.restarts.append(request.url.path)
             return httpx.Response(self.docker_status, text="" if self.docker_status < 400 else "no")
+        if request.url.path.endswith("/json") and "/id-" in request.url.path:
+            started = (datetime.now(UTC) - timedelta(seconds=30)).isoformat()
+            return httpx.Response(
+                200,
+                json={
+                    "State": {"StartedAt": started, **self.container},
+                    "RestartCount": self.restart_count,
+                    "HostConfig": {"RestartPolicy": {"Name": "no"}},
+                },
+            )
         return httpx.Response(
             200,
             json=[
                 {
                     "Id": f"id-{name}",
                     "Names": [f"/infraops-{name}-1"],
-                    "State": "running",
+                    "State": self.container["Status"],
                     "Labels": {"com.docker.compose.service": name},
                 }
                 for name in ("checkout", "catalog")
@@ -91,8 +107,17 @@ class World:
         if self.model_down:
             raise httpx.ConnectError("down")
         if request.url.path == "/api/tags":
-            return httpx.Response(200, json={"models": [{"name": "qwen2.5:7b"}]})
+            return httpx.Response(200, json={"models": [{"name": n} for n in self.installed]})
         body = json.loads(request.content)
+        if request.url.path == "/api/pull":
+            self.pulled.append(body["model"])
+            if self.pull_error:
+                return httpx.Response(200, text=json.dumps({"error": self.pull_error}))
+            self.installed.append(body["model"])
+            steps = [{"status": "a", "digest": "x", "total": 100, "completed": n} for n in (5, 100)]
+            return httpx.Response(200, text="\n".join(json.dumps(s) for s in steps))
+        if body["model"] not in {name.removesuffix(":latest") for name in self.installed}:
+            return httpx.Response(404, json={"error": "model not found"})
         if request.url.path == "/api/embed":
             return httpx.Response(200, json={"embeddings": [[1.0, 0.0]]})
         self.prompts.append(body["messages"])
@@ -176,6 +201,14 @@ def engine(config, db, world):
         docker=Docker(config.docker_host, httpx.MockTransport(world.docker)),
         ollama=Ollama("http://ollama", 5, httpx.MockTransport(world.ollama)),
     )
+    engine.queued = []
+    submit = engine._investigations.submit
+
+    def remember(*args):
+        engine.queued.append(submit(*args))
+        return engine.queued[-1]
+
+    engine._investigations.submit = remember
     yield engine
     engine.stop()
     # stop() leaves a running investigation behind on purpose. Here it would still be using the
@@ -188,7 +221,8 @@ def settle(engine):
     """Wait for background work, without sleeping."""
 
     def wait():
-        engine._investigations.submit(lambda: None).result(10)
+        while engine.queued:
+            engine.queued.pop().result(10)
         engine._fixes.submit(lambda: None).result(10)
         engine._fixes.submit(lambda: None).result(10)
 

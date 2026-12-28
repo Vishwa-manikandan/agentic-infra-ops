@@ -1,5 +1,6 @@
 """The signed-in screens."""
 
+import re
 import threading
 import time
 from typing import Annotated
@@ -11,8 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import selectinload
 
 from ..agent import prompts
-from ..core import accounts, overview
+from ..core import accounts, history, overview
 from ..core.accounts import AccountError, audit
+from ..core.downloads import plain_name
 from ..core.engine import ActionConflict
 from ..models import (
     OPEN_STATUSES,
@@ -26,13 +28,14 @@ from ..models import (
     User,
 )
 from ..sources import SourceError
-from ..sources.ollama import ModelError
+from ..sources.ollama import ModelError, ModelMissing
 from ..sources.prometheus import default_queries, promql_string
 from .context import Operator, Owner, OwnerPage, Posting, SignedIn, Visitor
 
 router = APIRouter()
 Text = Annotated[str, Form()]
 PAGE_SIZE = 25
+MODEL_NAME = re.compile(r"[\w.-]+(/[\w.-]+)*(:[\w.-]+)?")
 
 
 # --- Overview -----------------------------------------------------------------------------
@@ -50,6 +53,7 @@ def home(who: SignedIn):
         greeting=greeting,
         interval=who.engine.preference_int("check_interval", 30),
         last_check=who.engine.last_check_at,
+        downloads=who.engine.downloads,
         **values,
     )
 
@@ -85,6 +89,15 @@ def ask(who: Posting, question: Text = ""):
     def answer():
         try:
             yield from who.engine.ollama.stream(model, system, question)
+        except ModelMissing as error:
+            downloads = who.engine.downloads
+            if downloads.active:
+                yield (
+                    f"The AI model is still downloading ({downloads.percent}%). "
+                    "Ask again when it's ready."
+                )
+            else:
+                yield f"I can't answer right now. {downloads.problem or error}"
         except ModelError as error:
             yield f"I can't answer right now. {error}"
         finally:
@@ -145,7 +158,22 @@ def incident(who: SignedIn, incident_id: int):
     if not found:
         raise HTTPException(404, "That incident doesn't exist.")
     pending = next((a for a in found.actions if a.status == "pending"), None)
-    return who.page("incident.html", section="incidents", incident=found, pending=pending)
+    return who.page(
+        "incident.html",
+        section="incidents",
+        incident=found,
+        pending=pending,
+        can_restart=found.status == "needs_human" and who.engine.can_restart(found.service),
+    )
+
+
+@router.post("/incidents/{incident_id}/restart")
+def restart_now(who: Operator, incident_id: int):
+    try:
+        who.engine.restart_now(incident_id, who.user.name)
+    except ActionConflict as conflict:
+        return who.go(f"/incidents/{incident_id}", str(conflict))
+    return who.go(f"/incidents/{incident_id}", "Restarting now.")
 
 
 @router.post("/incidents/{incident_id}/investigate")
@@ -284,7 +312,27 @@ def _service_form(who: Visitor, service: Service, error: str = ""):
 
 
 @router.get("/services/{service_id}")
-def service_page(who: OwnerPage, service_id: int):
+def service_page(who: SignedIn, service_id: int, period: str = "1h"):
+    if period not in history.PERIODS:
+        period = "1h"
+    interval = who.engine.preference_int("check_interval", 30)
+    with who.db.session() as session:
+        service = session.get(Service, service_id)
+        if not service:
+            raise HTTPException(404, "That service doesn't exist.")
+        values = history.build(session, service, period, interval, accounts.utcnow(), who.tz)
+    return who.page(
+        "service.html",
+        section="services",
+        service=service,
+        period=period,
+        periods=history.PERIODS,
+        **values,
+    )
+
+
+@router.get("/services/{service_id}/edit")
+def edit_service_page(who: OwnerPage, service_id: int):
     with who.db.session() as session:
         service = session.get(Service, service_id)
     if not service:
@@ -351,7 +399,7 @@ def save_service(
     except IntegrityError:
         return _service_form(who, service, "Another service already has that name.")
     who.engine.check_soon()
-    return who.go("/services", f"Saved {service.name}.")
+    return who.go(f"/services/{service_id}", f"Saved {service.name}.")
 
 
 @router.post("/services/{service_id}/delete")
@@ -470,8 +518,8 @@ def _connections(who: Visitor) -> tuple[list[dict], list[str]]:
     problem = ""
     try:
         models = engine.ollama.models()
-        if engine.model.removesuffix(":latest") not in models:
-            problem = f"The model {engine.model} isn't installed. Run: ollama pull {engine.model}"
+        if plain_name(engine.model) not in models:
+            problem = engine.downloads.problem or f"The model {engine.model} isn't installed yet."
     except ModelError as error:
         problem = str(error)
     rows.append(
@@ -480,6 +528,7 @@ def _connections(who: Visitor) -> tuple[list[dict], list[str]]:
             "address": who.config.ollama_url,
             "purpose": "The AI model",
             "problem": problem,
+            "downloading": engine.downloads.active,
         }
     )
     return rows, models
@@ -488,17 +537,26 @@ def _connections(who: Visitor) -> tuple[list[dict], list[str]]:
 @router.get("/settings")
 def settings(who: OwnerPage):
     connections, models = _connections(who)
-    model = who.engine.model.removesuffix(":latest")
-    choices = [m for m in models if m != who.config.ollama_embed_model]
+    embedding = plain_name(who.config.ollama_embed_model)
     return who.page(
         "settings.html",
         section="settings",
         connections=connections,
-        model=model,
-        models=sorted({*choices, model}),
+        model=plain_name(who.engine.model),
+        models=[m for m in models if m != embedding],
+        downloads=who.engine.downloads,
         interval=who.engine.preference_int("check_interval", 30),
         notifications=bool(who.config.notify_webhook_url),
+        last_message=who.engine.last_message,
     )
+
+
+@router.post("/settings/test-message")
+def send_test_message(who: Owner):
+    problem = who.engine.notify(f"Test message from Infra-Ops, sent by {who.user.name}.")
+    if problem:
+        return who.go("/settings", f"Not sent. {problem} Check NOTIFY_WEBHOOK_URL.")
+    return who.go("/settings", "Test message sent.")
 
 
 @router.post("/settings")
@@ -507,8 +565,11 @@ def save_settings(
     model: Annotated[str, Form(min_length=1, max_length=120)],
     interval: Annotated[int, Form(ge=15, le=600)],
 ):
+    model = model.strip()
+    if not MODEL_NAME.fullmatch(model):
+        raise HTTPException(400, "Write a model's name as Ollama shows it, such as qwen2.5:7b.")
     with who.db.session() as session:
-        session.merge(Preference(key="model", value=model.strip()))
+        session.merge(Preference(key="model", value=model))
         session.merge(Preference(key="check_interval", value=str(interval)))
         audit(session, who.user.name, f"Set checks to every {interval} seconds, using {model}")
     who.engine.check_soon()
