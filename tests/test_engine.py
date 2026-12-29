@@ -1,7 +1,9 @@
 """The whole loop: notice, investigate, ask, fix, confirm."""
 
+import time
 from datetime import timedelta
 
+import httpx
 import pytest
 from sqlalchemy import select
 
@@ -270,3 +272,156 @@ def test_location_codes_are_spelled_out_for_people(engine, world, service, settl
     engine.check_all()
     settle()
     assert latest(db).actions[0].reason == "This points to in memory state."
+
+
+# --- Stopped containers, quiet logs, and restarts a person chooses
+
+
+def stopped(world, code=1, memory=False, status="exited"):
+    world.up, world.error_pct = 0, None
+    world.container = {"Status": status, "ExitCode": code, "OOMKilled": memory}
+
+
+@pytest.mark.parametrize(
+    ("code", "memory", "words"),
+    [
+        (1, False, "crashed with exit code 1"),
+        (137, True, "ran out of memory"),
+        (0, False, "stopped"),
+    ],
+)
+def test_a_stopped_container_is_offered_a_start_without_the_model(
+    engine, world, service, settle, db, code, memory, words
+):
+    stopped(world, code, memory)
+    engine.check_all()
+    settle()
+    incident = latest(db)
+    assert incident.status == "awaiting_approval" and words in incident.cause
+    assert world.prompts == []
+    engine.approve(incident.actions[0].id, "Mona").result(10)
+    # Back up, and nobody has used it yet: for a service that was down, that is recovery.
+    world.up, world.traffic = 1, None
+    world.container = {"Status": "running"}
+    engine.check_all()
+    engine.check_all()
+    assert latest(db).resolution == "The restart fixed it"
+
+
+def test_a_stopped_container_that_may_not_be_restarted_goes_to_a_person(
+    engine, world, service, settle, db
+):
+    with db.session() as session:
+        session.get(Service, service.id).allow_restart = False
+    stopped(world)
+    engine.check_all()
+    settle()
+    incident = latest(db)
+    assert incident.status == "needs_human" and incident.actions == []
+    assert "docker start infraops-checkout-1" in incident.next_step
+
+
+def test_no_restart_is_offered_for_a_container_that_keeps_crashing(
+    engine, world, service, settle, db
+):
+    world.fail()  # the model says a restart helps
+    world.restart_count = 6
+    engine.check_all()
+    settle()
+    incident = latest(db)
+    assert incident.status == "needs_human" and incident.actions == []
+
+
+def test_quiet_logs_are_not_put_to_the_model(engine, world, service, settle, db):
+    world.up = 0
+    engine.check_all()
+    settle()
+    incident = latest(db)
+    assert incident.status == "needs_human" and incident.cause is None
+    assert world.prompts == [] and "logged nothing unusual" in incident.next_step
+
+
+def test_a_person_can_restart_when_no_cause_was_found(engine, world, service, settle, db):
+    world.up = 0
+    engine.check_all()
+    settle()
+    incident = latest(db)
+    engine.restart_now(incident.id, "Mona").result(10)
+    assert world.restarts == ["/containers/id-checkout/restart"]
+    after = latest(db)
+    assert after.status == "fixing" and after.actions[0].decided_by == "Mona"
+    with pytest.raises(ActionConflict):
+        engine.restart_now(incident.id, "Sam")
+    with db.session() as session:
+        session.get(Service, service.id).allow_restart = False
+    with pytest.raises(ActionConflict):
+        engine.restart_now(incident.id, "Mona")
+
+
+# --- Models
+
+
+def until(condition):
+    deadline = time.monotonic() + 10
+    while not condition():
+        assert time.monotonic() < deadline
+        time.sleep(0.01)
+
+
+def test_an_incident_waits_for_the_model_and_then_goes_on(engine, world, service, settle, db):
+    world.installed = []
+    world.fail()
+    engine.check_all()
+    until(lambda: latest(db).status == "awaiting_approval")
+    assert "waiting" in [e.kind for e in latest(db).events]
+    until(lambda: world.pulled == ["qwen2.5:7b", "nomic-embed-text"])
+
+
+def test_a_failed_download_hands_over_with_the_reason(engine, world, service, db):
+    world.installed, world.pull_error = [], "no space left on device"
+    world.fail()
+    engine.check_all()
+    until(lambda: latest(db).status == "needs_human")
+    assert "no space left on device" in latest(db).next_step
+    engine.prepare_models()
+    assert world.pulled == ["qwen2.5:7b"]  # not again until some time has passed
+
+
+# --- Messages
+
+
+def test_messages_link_to_the_incident_and_failures_are_kept(
+    engine, world, service, settle, monkeypatch
+):
+    sent = []
+
+    def post(url, json, timeout):
+        sent.append(json["text"])
+        return httpx.Response(404 if len(sent) > 1 else 200)
+
+    monkeypatch.setattr(httpx, "post", post)
+    engine.config.notify_webhook_url = "https://hooks.example/secret"
+    world.fail()
+    engine.check_all()
+    settle()
+    assert sent[0].startswith("Approval needed") and sent[0].endswith("/incidents/1")
+    assert engine.last_message[1] == ""
+    assert "404" in engine.notify("Again") and "404" in engine.last_message[1]
+
+
+def test_a_slow_model_does_not_hold_up_a_crashed_container(engine, world, service, settle, db):
+    with db.session() as session:
+        other = Service(name="catalog", job="catalog", container="catalog", allow_restart=True)
+        for name in ("error_query", "latency_query", "traffic_query"):
+            setattr(other, name, "up")
+        session.add(other)
+        session.flush()
+        session.add(Incident(service_id=other.id, title="catalog is down"))
+        session.add(Incident(service_id=service.id, title="checkout is failing requests"))
+    world.fail()
+    with engine.ollama._busy:  # the model is taken
+        engine.queue_investigation(2)
+        world.container = {"Status": "exited", "ExitCode": 1}
+        engine.queue_investigation(1).result(10)
+    with db.session() as session:
+        assert session.get(Incident, 1).status == "awaiting_approval"

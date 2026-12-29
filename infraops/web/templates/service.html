@@ -1,0 +1,53 @@
+{% extends "app.html" %}
+{% block title %}{{ service.name }}{% endblock %}
+{% block heading %}<p class="date"><a href="/services">Services</a></p><h1>{{ service.name }}</h1>{% endblock %}
+{% block tools %}{% if is_owner %}<a class="button light" href="/services/{{ service.id }}/edit">{{ ui.icon("settings") }}Edit</a>{% endif %}{% endblock %}
+{% block content %}
+<nav class="tabs" aria-label="Period">{% for key, value in periods.items() %}<a href="?period={{ key }}" {% if key == period %}aria-current="true"{% endif %}>{{ value[0] }}</a>{% endfor %}</nav>
+<div class="two" data-live>
+  <div class="charts" data-charts="{{ {'lefts': lefts, 'times': times}|tojson|forceescape }}">
+  {% for chart in charts %}
+    <section class="card chart">
+      <div class="card-head"><h2 id="chart-{{ loop.index }}">{{ chart.title }}</h2><p class="readout"><span class="muted" data-time>{{ "Latest" if times }}</span><strong data-value>{{ chart.texts[-1] if times }}</strong></p></div>
+      {% if chart.line %}
+      <div class="plot">
+        <div class="y-axis" aria-hidden="true"><span>{{ chart.top }}</span><span>{{ chart.middle }}</span><span>0</span></div>
+        <div class="canvas" tabindex="0" role="img" aria-labelledby="chart-{{ loop.index }}" aria-description="Use the left and right arrow keys to read values. All of them are in the table below the charts." data-chart="{{ {'tops': chart.tops, 'texts': chart.texts}|tojson|forceescape }}">
+          {% for left, width in bands %}<i class="band" style="left:{{ left }}%;width:{{ width }}%"></i>{% endfor %}
+          <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path class="area" d="{{ chart.area }}"/>{% if chart.limit is not none %}<path class="limit" d="M0 {{ chart.limit }}H100"/>{% endif %}<path class="line" d="{{ chart.line }}"/></svg>
+          {% if chart.limit is not none %}<span class="limit-text" style="top:{{ chart.limit }}%">{{ chart.limit_text }}</span>{% endif %}
+          <i class="cross" hidden></i><i class="dot" hidden></i>
+        </div>
+        <div class="x-axis" aria-hidden="true">{% for left, text in axis %}<span style="left:{{ left }}%">{{ text }}</span>{% endfor %}<span class="last">Now</span></div>
+      </div>
+      {% else %}<div class="empty"><p>{{ chart.empty }}</p></div>{% endif %}
+    </section>
+  {% endfor %}
+    <section class="card">
+      <details class="values" id="values"><summary>All values as a table</summary>
+        <div class="scroll" tabindex="0" role="region" aria-label="Values"><table><thead><tr><th scope="col">Time</th><th scope="col">Failing</th><th scope="col">95% within</th><th scope="col">Requests/s</th></tr></thead><tbody>
+        {% for time in times|reverse %}{% set n = times|length - loop.index %}<tr><th scope="row">{{ time }}</th>{% for chart in charts %}<td>{{ chart.texts[n] }}</td>{% endfor %}</tr>{% endfor %}
+        </tbody></table></div>
+      </details>
+    </section>
+  </div>
+  <aside class="side">
+    <section class="card facts">
+      <div class="card-head"><h2>Now</h2>{{ ui.pill("paused" if service.paused else service.health) }}</div>
+      <p>{{ "Checks are paused" if service.paused else service.health_note }}</p>
+      <dl>
+        <dt>Last checked</dt><dd>{{ service.checked_at|ago }}</dd>
+        <dt>Prometheus job</dt><dd>{{ service.job }}</dd>
+        <dt>Container</dt><dd>{{ service.container or "None" }}</dd>
+        <dt>Restarts</dt><dd>{{ "Allowed, with approval" if service.allow_restart else "Turned off" }}</dd>
+      </dl>
+    </section>
+    <section class="card">
+      <div class="card-head"><h2>Incidents</h2>{% if incident_count %}<span class="muted">{{ incident_count }} in total</span>{% endif %}</div>
+      {% if incidents %}<ul class="rows">{% for i in incidents %}<li><div class="row-text"><a href="/incidents/{{ i.id }}">{{ i.title }}</a><span class="muted">{{ local(i.opened_at) }}, {{ duration(i.opened_at, i.resolved_at) }}</span></div>{{ ui.pill(i.status) }}</li>{% endfor %}</ul>
+      {% if bands %}<p class="muted key"><i></i>Shaded on the charts</p>{% endif %}
+      {% else %}<p class="muted">None so far</p>{% endif %}
+    </section>
+  </aside>
+</div>
+{% endblock %}

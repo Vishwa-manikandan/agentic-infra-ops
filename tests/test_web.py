@@ -1,13 +1,16 @@
 """Signing in, permissions, and every page."""
 
 import re
+from datetime import UTC, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
-from infraops.core import accounts
-from infraops.models import Incident, LoginSession, Service, User
+from infraops.core import accounts, history
+from infraops.db import utcnow
+from infraops.models import Incident, LoginSession, Sample, Service, User
+from infraops.sources.ollama import Progress
 from infraops.web.app import create_app
 
 PASSWORD = "correct horse battery"
@@ -268,3 +271,60 @@ def test_secure_cookie_on_https(config, db, engine):
     form = {"code": "let-me-in", "name": "M", "email": "m@example.com", "password": PASSWORD}
     cookie = client.post("/setup", data=form).headers["set-cookie"]
     assert cookie.startswith("__Host-infraops=") and "Secure" in cookie
+
+
+def test_service_page_draws_the_readings(owner, join, engine, world, service, db):
+    now = utcnow()
+    with db.session() as session:
+        for minutes in (50, 49, 48, 20, 19):  # a long gap, then more readings
+            session.add(
+                Sample(
+                    service_id=service.id,
+                    at=now - timedelta(minutes=minutes),
+                    error_pct=2.0,
+                    latency_ms=None,
+                    traffic_rps=4,
+                )
+            )
+        session.flush()
+        values = history.build(session, session.get(Service, service.id), "1h", 30, now, UTC)
+    failing, response_time, traffic = values["charts"]
+    assert failing.line.count("M") == 2  # no line is drawn across missing readings
+    assert response_time.line == "" and response_time.texts[0] == "No data"
+    assert traffic.top == "4" and failing.limit_text == "Limit 5%"
+    for period in ("1h", "24h", "7d", "nonsense"):
+        assert owner.get(f"/services/{service.id}?period={period}").status_code == 200
+    viewer = join("viewer")
+    assert viewer.get(f"/services/{service.id}").status_code == 200
+    assert viewer.get(f"/services/{service.id}/edit").status_code == 403
+    assert owner.get("/services/999").status_code == 404
+
+
+def test_only_operators_restart_from_an_incident(owner, join, engine, world, service, settle):
+    world.up = 0
+    engine.check_all()
+    settle()
+    assert "Restart checkout" in owner.get("/incidents/1").text
+    viewer = join("viewer")
+    assert "Restart checkout" not in viewer.get("/incidents/1").text
+    assert viewer.post("/incidents/1/restart").status_code == 403
+    assert world.restarts == []
+    assert join("operator").post("/incidents/1/restart").status_code == 303
+    settle()
+    assert world.restarts == ["/containers/id-checkout/restart"]
+
+
+def test_model_and_test_message_settings(owner, engine, world):
+    assert owner.post("/settings", model="bad name;", interval="30").status_code == 400
+    assert owner.post("/settings", model="llama3.2", interval="30").status_code == 303
+    assert engine.model == "llama3.2"
+    owner.post("/settings/test-message")
+    assert "Not sent. No webhook is set." in owner.get("/settings").text
+
+
+def test_download_progress_is_shown(owner, engine, world):
+    engine.downloads.active, engine.downloads.progress = "qwen2.5:7b", Progress(int(1e9), int(4e9))
+    assert "1.0 of 4.0 GB" in owner.get("/").text
+    assert "25% done" in owner.get("/settings").text
+    world.installed = []
+    assert "still downloading (25%)" in owner.post("/ask", question="What is failing?").text

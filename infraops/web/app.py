@@ -77,8 +77,9 @@ def create_app(config: Config, db: Database, engine: Engine, run_engine: bool = 
         response.headers.update(SECURITY_HEADERS)
         if config.secure_cookies:
             response.headers["Strict-Transport-Security"] = "max-age=31536000"
-        if not request.url.path.startswith("/static/"):
-            response.headers["Cache-Control"] = "no-store"
+        # Browsers ask whether a static file changed, so an update never mixes old and new ones.
+        static = request.url.path.startswith("/static/")
+        response.headers["Cache-Control"] = "no-cache" if static else "no-store"
         return response
 
     @app.exception_handler(SignInRequired)

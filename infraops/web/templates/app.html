@@ -8,9 +8,9 @@
     {% set links = [("overview", "/", "Overview"), ("incidents", "/incidents", "Incidents"), ("services", "/services", "Services"), ("activity", "/activity", "Activity"), ("team", "/team", "Team")] %}
     {% if is_owner %}{% set links = links + [("settings", "/settings", "Settings")] %}{% endif %}
     {% for key, href, label in links %}
-      <a class="rail-link" href="{{ href }}" {% if section == key %}aria-current="page"{% endif %}>{{ ui.icon(key) }}<span class="tip">{{ label }}</span></a>
+      <a class="rail-link" href="{{ href }}" aria-label="{{ label }}" {% if section == key %}aria-current="page"{% endif %}>{{ ui.icon(key) }}<span class="tip" aria-hidden="true">{{ label }}</span></a>
     {% endfor %}
-      <a class="rail-link phone-only" href="/account" {% if section == "account" %}aria-current="page"{% endif %}><span class="initial">{{ me.name[0]|upper }}</span><span class="tip">Account</span></a>
+      <a class="rail-link phone-only" href="/account" aria-label="Account" {% if section == "account" %}aria-current="page"{% endif %}><span class="initial">{{ me.name[0]|upper }}</span><span class="tip" aria-hidden="true">Account</span></a>
     </div>
     <a class="avatar" href="/account" aria-label="Your account" {% if section == "account" %}aria-current="page"{% endif %}>{{ me.name[0]|upper }}</a>
   </nav>

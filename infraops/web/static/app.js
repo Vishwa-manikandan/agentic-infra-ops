@@ -29,10 +29,74 @@ async function refresh() {
   const fresh = new DOMParser().parseFromString(await response.text(), "text/html").querySelector("[data-live]");
   // Never replace something a person is using at this moment.
   const busy = live.contains(document.activeElement) || document.querySelector("dialog[open]");
-  if (fresh && !busy && fresh.innerHTML !== live.innerHTML) live.innerHTML = fresh.innerHTML;
+  if (!fresh || busy || live.querySelector(".canvas:hover")) return;
+  live.querySelectorAll("details[open][id]").forEach((opened) => fresh.querySelector(`#${opened.id}`)?.setAttribute("open", ""));
+  if (fresh.innerHTML === live.innerHTML) return;
+  const scrolled = live.querySelector(".scroll")?.scrollTop;
+  live.innerHTML = fresh.innerHTML;
+  if (scrolled) live.querySelector(".scroll").scrollTop = scrolled;
 }
 if (document.querySelector("[data-live]")) setInterval(refresh, REFRESH_MS);
 document.addEventListener("visibilitychange", refresh);
+
+// --- Charts: one shared crosshair, by pointer, touch or arrow keys.
+
+let reading = -1;
+
+function readCharts(group, index) {
+  const { lefts, times } = JSON.parse(group.dataset.charts);
+  reading = Math.max(0, Math.min(index, lefts.length - 1));
+  group.querySelectorAll(".canvas").forEach((canvas) => {
+    const { tops, texts } = JSON.parse(canvas.dataset.chart);
+    const card = canvas.closest(".chart");
+    const cross = canvas.querySelector(".cross");
+    const dot = canvas.querySelector(".dot");
+    cross.hidden = false;
+    cross.style.left = dot.style.left = `${lefts[reading]}%`;
+    dot.hidden = tops[reading] === null;
+    dot.style.top = `${tops[reading]}%`;
+    card.querySelector(".readout").classList.add("on");
+    card.querySelector("[data-time]").textContent = times[reading];
+    card.querySelector("[data-value]").textContent = texts[reading];
+  });
+}
+
+function stopReading(group) {
+  reading = -1;
+  group.querySelectorAll(".canvas").forEach((canvas) => {
+    const card = canvas.closest(".chart");
+    canvas.querySelector(".cross").hidden = canvas.querySelector(".dot").hidden = true;
+    card.querySelector(".readout").classList.remove("on");
+    card.querySelector("[data-time]").textContent = "Latest";
+    card.querySelector("[data-value]").textContent = JSON.parse(canvas.dataset.chart).texts.at(-1);
+  });
+}
+
+function pointAt(event) {
+  const canvas = event.target.closest?.(".canvas");
+  if (!canvas) return;
+  const group = canvas.closest("[data-charts]");
+  const box = canvas.getBoundingClientRect();
+  const wanted = (100 * (event.clientX - box.left)) / box.width;
+  const { lefts } = JSON.parse(group.dataset.charts);
+  readCharts(group, lefts.reduce((best, left, n) => (Math.abs(left - wanted) < Math.abs(lefts[best] - wanted) ? n : best), 0));
+}
+document.addEventListener("pointermove", pointAt);
+document.addEventListener("pointerdown", pointAt);
+document.addEventListener("pointerout", (event) => {
+  const canvas = event.target.closest?.(".canvas");
+  if (canvas && event.pointerType === "mouse" && !canvas.contains(event.relatedTarget)) stopReading(canvas.closest("[data-charts]"));
+});
+document.addEventListener("focusout", (event) => {
+  if (event.target.matches?.(".canvas")) stopReading(event.target.closest("[data-charts]"));
+});
+document.addEventListener("keydown", (event) => {
+  if (!event.target.matches?.(".canvas") || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+  event.preventDefault();
+  const group = event.target.closest("[data-charts]");
+  const count = JSON.parse(group.dataset.charts).lefts.length;
+  readCharts(group, reading < 0 ? count - 1 : reading + (event.key === "ArrowLeft" ? -1 : 1));
+});
 
 // --- Confirm before anything that can't be taken back.
 

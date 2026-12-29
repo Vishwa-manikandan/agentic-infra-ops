@@ -28,7 +28,7 @@
     <section class="card facts">
       <h2>Summary</h2>
       <dl>
-        <dt>Service</dt><dd>{{ incident.service.name }}</dd>
+        <dt>Service</dt><dd><a href="/services/{{ incident.service.id }}">{{ incident.service.name }}</a></dd>
         <dt>Opened</dt><dd>{{ local(incident.opened_at) }}</dd>
         <dt>{{ "Open for" if incident.is_open else "Lasted" }}</dt><dd>{{ duration(incident.opened_at, incident.resolved_at) }}</dd>
         {% if incident.cause %}<dt>Cause</dt><dd>{{ incident.cause }}</dd>{% endif %}
@@ -37,6 +37,7 @@
         {% for a in incident.actions if a.status != "pending" %}<dt>Restart {{ a.target }}</dt><dd>{{ a.status|capitalize }}{% if a.decided_by %}, decided by {{ a.decided_by }}{% endif %}{% if a.result %}. {{ a.result }}{% endif %}</dd>{% endfor %}
       </dl>
       {% if can_operate and incident.is_open and incident.status != "fixing" %}
+      {% if can_restart %}<form method="post" action="/incidents/{{ incident.id }}/restart" class="alone" data-confirm="Restart {{ incident.service.container }} now? Requests in progress may fail for a few seconds." data-confirm-label="Restart {{ incident.service.container }}">{{ ui.csrf_field(csrf) }}<button class="button light wide">{{ ui.icon("refresh", "tint") }}Restart {{ incident.service.container }}</button></form>{% endif %}
       <div class="split">
         {% if incident.status == "needs_human" %}<form method="post" action="/incidents/{{ incident.id }}/investigate">{{ ui.csrf_field(csrf) }}<button class="button dark wide">Investigate again</button></form>{% endif %}
         <form method="post" action="/incidents/{{ incident.id }}/dismiss" data-confirm="Dismiss this incident? You won't hear about it again until the service has recovered." data-confirm-label="Dismiss">{{ ui.csrf_field(csrf) }}<button class="button soft wide">Dismiss</button></form>

@@ -27,8 +27,10 @@ docker compose logs app        # shows your setup code
 The demo profile runs three small web services. One of them, `checkout`, starts leaking database
 connections after four minutes and really fails until it is restarted. Nothing in the app is
 simulated: it finds this failure the same way it would find yours. After a restart the leak begins
-again four minutes later. The first start also downloads
-the model (4.7 GB), and incidents opened before that finishes say that the model isn't ready.
+again four minutes later. To see a crash instead, run `docker compose kill notifications`.
+
+The first start also downloads the model (4.7 GB). The overview shows how far it is, and incidents
+that open in the meantime are investigated when it is done.
 
 ## Watch your own services
 
@@ -48,14 +50,23 @@ Compose service and they are matched for you. To use a Prometheus or Loki you al
 1. **Notice.** Every 30 seconds it checks the share of failing requests, whether the service is up,
    firing Prometheus alerts, and bursts of the same error in the logs. Each service has at most one
    open incident.
-2. **Investigate.** The model proposes a cause and exact phrases that should be in the logs. The app
-   runs those searches itself. A cause with no matching lines is rejected, whatever the model says.
-   After three failed attempts a person is asked.
+2. **Investigate.** It first looks at the container. If that has stopped, the exit code says enough,
+   and the app offers to start it again without asking the model. If it keeps crashing, no restart
+   is offered. Otherwise it reads the logs, and the model proposes a cause and exact phrases that
+   should be in them. The app runs those searches itself. A cause with no matching lines is
+   rejected, whatever the model says. After three failed attempts, or when the logs hold no errors
+   or warnings, a person is asked.
 3. **Decide.** The model only says where the fault lives: in memory, configuration, code, disk or
    another system. Code turns that into an action, and only a fault in memory leads to a restart.
 4. **Approve.** An operator or owner approves or declines. Permission is checked again at that moment.
+   Where the app found no cause, they can also choose to restart the service themselves.
 5. **Confirm.** Two good readings in a row close the incident. If it is still failing after five
    minutes, it goes to a person and is never reported as fixed.
+
+Each service has a page with charts of its failing requests, response time and traffic over the last
+hour, day or week.
+
+![A service's page with its charts and incidents](docs/images/service.png)
 
 ```mermaid
 flowchart LR
@@ -84,19 +95,36 @@ flowchart LR
 | | Viewer | Operator | Owner |
 |---|---|---|---|
 | See everything and ask questions | yes | yes | yes |
-| Approve, decline, dismiss, check now | | yes | yes |
+| Approve, decline, restart, dismiss, check now | | yes | yes |
 | Manage services, people and settings | | | yes |
 
 ## Putting it on a server
 
-The app listens on `127.0.0.1` only. Put a reverse proxy with HTTPS in front of it, and set
-`PUBLIC_URL` to the address people open and `TRUSTED_PROXIES` to the proxy's address. Without the
-second one, all visitors share a single sign-in limit. Copy `.env.example` to `.env` for all the settings. Do not
-expose Prometheus, Loki or Ollama: they have no sign-in.
+Point a domain name at the server, open ports 80 and 443, and put `DOMAIN=ops.example.com` in
+`.env`. Then:
 
+```bash
+docker compose -f docker-compose.yml -f docker-compose.https.yml up --build -d
+```
+
+Caddy gets the certificate and renews it. Use both `-f` files in every later command, or add
+`COMPOSE_FILE=docker-compose.yml:docker-compose.https.yml` to `.env`.
+
+If you already run a reverse proxy, leave that file out: the app listens on `127.0.0.1:8080`. Set
+`PUBLIC_URL` to the address people open and `TRUSTED_PROXIES` to the proxy's address. Without the
+second one, all visitors share a single sign-in limit.
+
+Do not expose Prometheus, Loki or Ollama: they have no sign-in. All settings are in `.env.example`.
+
+- **Messages:** set `NOTIFY_WEBHOOK_URL` to a Slack incoming webhook, or one that accepts the same
+  format, and choose **Send a test** in Settings.
 - **Locked out:** `docker compose exec app python -m infraops reset-password you@example.com` prints
   a reset link.
-- **Backups:** everything is in the `app-data` volume, or in Postgres if you set `DATABASE_URL`.
+- **Backups:** everything is in the `app-data` volume, or in Postgres if you set `DATABASE_URL`. To
+  copy the volume: `docker compose stop app`, `docker compose cp app:/data ./backup`, then
+  `docker compose start app`.
+- **Disk:** readings and logs are kept for 7 days, Prometheus data for 15. Incidents are kept until
+  you stop watching their service.
 - **Updates:** pull, then `docker compose up --build -d`. The database is upgraded at start.
 - **Run one copy** per database. The monitor runs inside the app, so a second copy would check twice.
 
@@ -112,7 +140,8 @@ cores without a GPU.
 | `llama3.2` (3B) | 3 of 5 | 24 to 64 seconds |
 
 This is a small check and no guarantee. llama3.2's two misses were safe ones: it gave up or handed
-over where a restart would have helped. Owners can switch models in Settings.
+over where a restart would have helped. Owners can switch models in
+Settings, and the app downloads the new one.
 
 ## Development
 

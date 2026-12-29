@@ -6,7 +6,21 @@
 <a class="round bell" href="/incidents?show=open" aria-label="{{ open_incidents|length }} open incidents">{{ ui.icon("bell") }}{% if open_incidents %}<i class="badge-dot"></i>{% endif %}</a>
 {% endblock %}
 {% block content %}
-<div class="grid" data-live>
+<div data-live>
+{% if downloads.active %}
+<section class="card notice" role="status">
+  <span class="orb orange">{{ ui.icon("mark") }}</span>
+  <div class="row-text"><strong>Getting the AI model ready</strong><span class="muted">{% if downloads.progress %}{{ "%.1f"|format(downloads.progress.done / 1e9) }} of {{ "%.1f"|format(downloads.progress.total / 1e9) }} GB of {{ downloads.active }}. {% endif %}Services are already being checked. Incidents wait and are investigated when this is done.</span></div>
+  <progress max="100" value="{{ downloads.percent }}" aria-label="Download progress">{{ downloads.percent }}%</progress>
+</section>
+{% elif downloads.problem %}
+<section class="card notice" role="status">
+  <span class="orb gold">{{ ui.icon("incidents") }}</span>
+  <div class="row-text"><strong>The AI model isn't ready, so causes can't be investigated</strong><span class="muted">{{ downloads.problem }}</span></div>
+  {% if is_owner %}<a class="button dark" href="/settings">Open settings</a>{% endif %}
+</section>
+{% endif %}
+<div class="grid">
   <section class="card brief">
     <div class="brief-head">
       <span class="orb orange">{{ ui.icon("mark") }}</span>
@@ -84,13 +98,14 @@
     <div class="card-head"><div><h2>Services</h2><p class="muted">{% if active_count %}{{ healthy_count }} of {{ active_count }} healthy{% else %}None yet{% endif %}</p></div><a class="button light" href="/services">Manage</a></div>
     {% if services %}<div class="tiles">
     {% for s in services[:6] %}
-      <div class="tile">
+      <a class="tile" href="/services/{{ s.id }}">
         <div class="tile-head"><span class="orb o{{ loop.index0 % 4 }}">{{ s.name[0]|upper }}</span>{{ ui.pill("paused" if s.paused else s.health) }}</div>
         <div><strong>{{ s.name }}</strong><span class="muted">{% if s.traffic_rps %}{{ "%.1f"|format(s.traffic_rps) }} requests/s{% if s.latency_ms %}, {{ s.latency_ms|round|int }} ms{% endif %}{% else %}{{ s.health_note }}{% endif %}</span></div>
-      </div>
+      </a>
     {% endfor %}
     </div>
     {% else %}<div class="empty"><p>No services yet</p><p class="muted">{% if is_owner %}Pick them from the jobs in your Prometheus.{% else %}An owner can add them.{% endif %}</p></div>{% endif %}
   </section>
+</div>
 </div>
 {% endblock %}
