@@ -6,7 +6,9 @@
 
 Infra-Ops watches your services, finds out why one is failing, and asks before it fixes anything.
 
-**[When should an agent restart a service?](ENGINEERING_DECISIONS.md)** · [Run the demo](#try-it) · [Model comparison](#choosing-a-model) · [CI runs](https://github.com/Vishwa-manikandan/agentic-infra-ops/actions/workflows/ci.yml)
+**[Try the interactive simulation ↗](https://vishwa-agent-demos.funnycurio512.chatgpt.site/#ops)** — Review logs, approve or decline a restart and test a recovery or relapse. No Docker installation or live infrastructure.
+
+**[When should an agent restart a service?](ENGINEERING_DECISIONS.md)** · [Run locally](#try-it) · [Model comparison](#choosing-a-model) · [CI runs](https://github.com/Vishwa-manikandan/agentic-infra-ops/actions/workflows/ci.yml)
 
 The local demo includes a checkout service that leaks database connections. [Follow the incident without installing Docker](ENGINEERING_DECISIONS.md#follow-the-incident).
 
