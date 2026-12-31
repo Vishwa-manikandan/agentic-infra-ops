@@ -2,7 +2,13 @@
 
 ![Infra-Ops — API latency spikes → Logs point to a timeout → Restart needs approval](docs/motion/workflow.svg)
 
+**Python · LangGraph · Ollama · Prometheus · Loki · Docker**
+
 Infra-Ops watches your services, finds out why one is failing, and asks before it fixes anything.
+
+**[When should an agent restart a service?](ENGINEERING_DECISIONS.md)** · [Run the demo](#try-it) · [Model comparison](#choosing-a-model) · [CI runs](https://github.com/Vishwa-manikandan/agentic-infra-ops/actions/workflows/ci.yml)
+
+The local demo includes a checkout service that leaks database connections. [Follow the incident without installing Docker](ENGINEERING_DECISIONS.md#follow-the-incident).
 
 It reads metrics and alerts from Prometheus and logs from Loki. When something breaks, a language
 model running on your own machine works out the likely cause, and the app checks that cause against
