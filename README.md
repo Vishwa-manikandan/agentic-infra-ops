@@ -1,5 +1,7 @@
 # Infra-Ops
 
+![Infra-Ops — API latency spikes → Logs point to a timeout → Restart needs approval](docs/motion/workflow.svg)
+
 Infra-Ops watches your services, finds out why one is failing, and asks before it fixes anything.
 
 It reads metrics and alerts from Prometheus and logs from Loki. When something breaks, a language
